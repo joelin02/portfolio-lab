@@ -1,0 +1,318 @@
+/* Scoped copy of the app's original stylesheet: every rule
+   is limited to #view-chart. Edit this file directly. */
+
+#view-chart .page {
+  max-width: 1720px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+
+#view-chart .header h1 {
+  font-size: 28px;
+  font-weight: 500;
+  margin: 0 0 12px;
+}
+
+#view-chart .subtitle {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  max-width: 640px;
+  margin: 0 0 28px;
+}
+
+#view-chart .controls {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+#view-chart .file-upload input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+#view-chart .file-upload span {
+  display: inline-block;
+  padding: 8px 20px;
+  border-radius: 4px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+#view-chart .file-upload span:hover {
+  background: rgba(138, 180, 248, 0.1);
+}
+
+#view-chart .file-upload.series-1 span { border-color: var(--series-1); color: var(--series-1); }
+
+#view-chart .file-upload.series-1 span:hover { background: rgba(144, 229, 140, 0.1); }
+
+#view-chart .file-upload.series-2 span { border-color: var(--series-2); color: var(--series-2); }
+
+#view-chart .file-upload.series-2 span:hover { background: rgba(138, 180, 248, 0.1); }
+
+#view-chart .file-upload.series-3 span { border-color: var(--series-3); color: var(--series-3); }
+
+#view-chart .file-upload.series-3 span:hover { background: rgba(199, 146, 234, 0.1); }
+
+#view-chart .file-upload.series-1 span.loaded { background: rgba(144, 229, 140, 0.18); }
+
+#view-chart .file-upload.series-2 span.loaded { background: rgba(138, 180, 248, 0.18); }
+
+#view-chart .file-upload.series-3 span.loaded { background: rgba(199, 146, 234, 0.18); }
+
+#view-chart .toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+#view-chart .toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+#view-chart .toggle-track {
+  width: 34px;
+  height: 14px;
+  border-radius: 999px;
+  background: #3c3f4a;
+  position: relative;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+#view-chart .toggle-thumb {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #8b8d97;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+#view-chart .toggle input:checked + .toggle-track {
+  background: rgba(138, 180, 248, 0.35);
+}
+
+#view-chart .toggle input:checked + .toggle-track .toggle-thumb {
+  transform: translateX(14px);
+  background: var(--accent);
+}
+
+#view-chart .toggle-text {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+#view-chart .date-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
+}
+
+#view-chart .date-field-label {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+#view-chart .date-field input[type="date"] {
+  color-scheme: dark;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+#view-chart .date-field input[type="date"]:focus {
+  outline: 1px solid var(--accent);
+}
+
+#view-chart .chart-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 16px 8px 8px;
+  position: relative;
+  
+  overflow: hidden;
+  overscroll-behavior-x: none;
+  
+  touch-action: pan-y;
+}
+
+#view-chart .chart-empty {
+  height: 600px; 
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+#view-chart .hidden {
+  display: none !important;
+}
+
+#view-chart .invisible {
+  visibility: hidden;
+}
+
+#view-chart .readouts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 12px 12px;
+  min-height: 52px;
+}
+
+#view-chart .readout-card {
+  flex: 1 1 200px;
+  min-width: 180px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 3px solid var(--card-color, var(--text-secondary));
+  background: rgba(255, 255, 255, 0.03);
+}
+
+#view-chart .readout-card.series-1 { --card-color: var(--series-1); }
+
+#view-chart .readout-card.series-2 { --card-color: var(--series-2); }
+
+#view-chart .readout-card.series-3 { --card-color: var(--series-3); }
+
+#view-chart .readout-card-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+#view-chart .readout-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--card-color, var(--text-secondary));
+  flex-shrink: 0;
+}
+
+#view-chart .readout-filename {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#view-chart .readout-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#view-chart .readout-price {
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+#view-chart .readout-change {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+#view-chart .readout-change.up {
+  color: var(--up);
+}
+
+#view-chart .readout-change.down {
+  color: var(--down);
+}
+
+#view-chart .readout-cagr {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+#view-chart .readout-date {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+#view-chart .chart {
+  display: block;
+  width: 100%;
+}
+
+#view-chart .axis text {
+  fill: var(--text-secondary);
+  font-size: 11px;
+}
+
+#view-chart .axis .domain {
+  stroke: var(--border);
+}
+
+#view-chart .axis .tick line {
+  stroke: var(--border);
+}
+
+#view-chart .grid .tick line {
+  stroke: rgba(255, 255, 255, 0.06);
+}
+
+#view-chart .grid .domain {
+  display: none;
+}
+
+#view-chart .reference-line {
+  stroke: var(--text-secondary);
+  stroke-dasharray: 2, 2;
+  stroke-opacity: 0.6;
+}
+
+#view-chart .reference-label {
+  fill: var(--text-secondary);
+  font-size: 11px;
+}
+
+#view-chart .selection-region {
+  fill: rgba(255, 255, 255, 0.06);
+}
+
+#view-chart .selection-line {
+  stroke: var(--text-secondary);
+  stroke-dasharray: 3, 3;
+}
+
+#view-chart .overlay {
+  cursor: crosshair;
+  
+  touch-action: pan-y;
+}

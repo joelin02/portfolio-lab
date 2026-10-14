@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Portfolio Lab</title>
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="chart/style.css">
+  <link rel="stylesheet" href="sequence-risk/style.css">
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/chart">Portfolio Lab</a>
+      <div class="tabs" role="tablist">
+        <a class="tab" role="tab" id="tab-chart" href="#/chart" aria-controls="view-chart">Stock chart</a>
+        <a class="tab" role="tab" id="tab-seq" href="#/sequence-risk" aria-controls="view-seq">Sequence risk</a>
+      </div>
+    </div>
+  </nav>
+
+  <section class="view" id="view-chart" role="tabpanel" aria-labelledby="tab-chart">
+    <div class="page">
+        <header class="header">
+          <h1>Stock Data Visualizer</h1>
+          <p class="subtitle">
+            Load up to three CSV files, each with a date column and a price column, to compare series
+            on one chart. Hover to see a point, or click and drag to compare the change between two
+            dates. Two finger left and right drag changes the window you're viewing the data. Two
+            finger pinch changes the range.
+          </p>
+        </header>
+
+        <div class="controls">
+          <label class="file-upload series-1">
+            <input type="file" id="csv-input-1" accept=".csv,text/csv">
+            <span id="file-label-1">Load series 1</span>
+          </label>
+
+          <label class="file-upload series-2">
+            <input type="file" id="csv-input-2" accept=".csv,text/csv">
+            <span id="file-label-2">Load series 2</span>
+          </label>
+
+          <label class="file-upload series-3">
+            <input type="file" id="csv-input-3" accept=".csv,text/csv">
+            <span id="file-label-3">Load series 3</span>
+          </label>
+
+          <label class="toggle">
+            <input type="checkbox" id="log-toggle">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-text">Log scale</span>
+          </label>
+
+          <label class="date-field">
+            <span class="date-field-label">Start</span>
+            <input type="date" id="start-date">
+          </label>
+
+          <label class="date-field">
+            <span class="date-field-label">End</span>
+            <input type="date" id="end-date">
+          </label>
+        </div>
+
+        <div class="chart-card">
+          <div class="readouts hidden" id="readouts">
+            <div class="readout-card series-1 hidden" id="readout-card-0">
+              <div class="readout-card-header">
+                <span class="readout-swatch"></span>
+                <span class="readout-filename" id="readout-filename-0"></span>
+              </div>
+              <div class="readout-top">
+                <span class="readout-price" id="readout-price-0"></span>
+                <span class="readout-change" id="readout-change-0"></span>
+                <span class="readout-cagr hidden" id="readout-cagr-0"></span>
+              </div>
+              <div class="readout-date" id="readout-date-0"></div>
+            </div>
+
+            <div class="readout-card series-2 hidden" id="readout-card-1">
+              <div class="readout-card-header">
+                <span class="readout-swatch"></span>
+                <span class="readout-filename" id="readout-filename-1"></span>
+              </div>
+              <div class="readout-top">
+                <span class="readout-price" id="readout-price-1"></span>
+                <span class="readout-change" id="readout-change-1"></span>
+                <span class="readout-cagr hidden" id="readout-cagr-1"></span>
+              </div>
+              <div class="readout-date" id="readout-date-1"></div>
+            </div>
+
+            <div class="readout-card series-3 hidden" id="readout-card-2">
+              <div class="readout-card-header">
+                <span class="readout-swatch"></span>
+                <span class="readout-filename" id="readout-filename-2"></span>
+              </div>
+              <div class="readout-top">
+                <span class="readout-price" id="readout-price-2"></span>
+                <span class="readout-change" id="readout-change-2"></span>
+                <span class="readout-cagr hidden" id="readout-cagr-2"></span>
+              </div>
+              <div class="readout-date" id="readout-date-2"></div>
+            </div>
+          </div>
+          <div class="chart-empty" id="chart-empty">Upload a CSV to see the chart</div>
+          <svg class="chart hidden" id="chart"></svg>
+        </div>
+      </div>
+  </section>
+
+  <section class="view" id="view-seq" role="tabpanel" aria-labelledby="tab-seq" hidden>
+    <div class="page">
+        <header class="header">
+          <h1>Sequence Risk</h1>
+          <p class="subtitle">
+            Test whether a retirement portfolio would have survived real historical market
+            conditions. Sequence risk is the danger that poor returns arrive early in
+            retirement, while you are withdrawing: two retirees with the same average
+            return can end up in very different places depending on the order the good
+            and bad years came in.
+          </p>
+          <ol class="how-to">
+            <li>Load three monthly CSV files (date, value): a stock index, a bond index, and an inflation index.</li>
+            <li>Enter your portfolio size, years in retirement, annual spending, and allocation, then run the backtest.</li>
+            <li>Read the success rate, hover the chart, and click any line for its month-by-month numbers.</li>
+          </ol>
+          <p class="guide-link-row">
+            <a class="guide-link" href="sequence-risk/guide.html" target="_blank" rel="noopener">Read the full guide, with examples and illustrations →</a>
+          </p>
+        </header>
+
+        <section class="data-section">
+          <h2 class="section-title">1. Load historical data</h2>
+          <div class="upload-row">
+            <label class="file-upload data-stock">
+              <input type="file" id="csv-stock" accept=".csv,text/csv">
+              <span id="label-stock">Load stock data</span>
+            </label>
+            <label class="file-upload data-bond">
+              <input type="file" id="csv-bond" accept=".csv,text/csv">
+              <span id="label-bond">Load bond data</span>
+            </label>
+            <label class="file-upload data-inflation">
+              <input type="file" id="csv-inflation" accept=".csv,text/csv">
+              <span id="label-inflation">Load inflation data</span>
+            </label>
+          </div>
+
+          <div class="data-status">
+            <div class="data-card data-stock hidden" id="status-stock">
+              <div class="data-card-header">
+                <span class="data-swatch"></span>
+                <span class="data-card-title">Stocks</span>
+                <span class="data-card-filename" id="status-stock-name"></span>
+              </div>
+              <div class="data-card-range" id="status-stock-range"></div>
+            </div>
+            <div class="data-card data-bond hidden" id="status-bond">
+              <div class="data-card-header">
+                <span class="data-swatch"></span>
+                <span class="data-card-title">Bonds</span>
+                <span class="data-card-filename" id="status-bond-name"></span>
+              </div>
+              <div class="data-card-range" id="status-bond-range"></div>
+            </div>
+            <div class="data-card data-inflation hidden" id="status-inflation">
+              <div class="data-card-header">
+                <span class="data-swatch"></span>
+                <span class="data-card-title">Inflation</span>
+                <span class="data-card-filename" id="status-inflation-name"></span>
+              </div>
+              <div class="data-card-range" id="status-inflation-range"></div>
+            </div>
+          </div>
+
+          <div class="common-range hidden" id="common-range"></div>
+        </section>
+
+        <section class="config-section">
+          <h2 class="section-title">2. Configure your portfolio</h2>
+          <form class="config-form" id="config-form">
+            <div class="field">
+              <label for="initial-portfolio">Initial portfolio size</label>
+              <div class="field-input prefix-dollar">
+                <input type="number" id="initial-portfolio" min="0" step="1000" placeholder="1,000,000">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="years-retirement">Years in retirement</label>
+              <input type="number" id="years-retirement" min="1" step="1" placeholder="30">
+            </div>
+
+            <div class="field field-wide">
+              <label for="annual-spending">Annual spending, in today's dollars (adjusted for inflation each year of the backtest)</label>
+              <div class="field-input prefix-dollar">
+                <input type="number" id="annual-spending" min="0" step="1000" placeholder="40,000">
+              </div>
+            </div>
+
+            <div class="field field-wide">
+              <label for="real-yield">Real yield on inflation-adjusted bonds, APY (can be negative)</label>
+              <div class="field-input suffix-percent">
+                <input type="number" id="real-yield" step="0.1" value="0">
+              </div>
+            </div>
+
+            <fieldset class="allocation">
+              <legend>Portfolio allocation</legend>
+
+              <div class="alloc-field">
+                <span class="data-swatch data-stock"></span>
+                <label for="alloc-stock">Stocks</label>
+                <div class="field-input suffix-percent"><input type="number" id="alloc-stock" min="0" max="100" step="1" value="70"></div>
+              </div>
+
+              <div class="alloc-field">
+                <span class="data-swatch data-bond"></span>
+                <label for="alloc-bond">Bonds</label>
+                <div class="field-input suffix-percent"><input type="number" id="alloc-bond" min="0" max="100" step="1" value="15"></div>
+              </div>
+
+              <div class="alloc-field">
+                <span class="data-swatch data-inflation"></span>
+                <label for="alloc-inflation">Inflation-adjusted bonds</label>
+                <div class="field-input suffix-percent"><input type="number" id="alloc-inflation" min="0" max="100" step="1" value="15"></div>
+              </div>
+
+              <div class="alloc-total" id="alloc-total">Total: 100%</div>
+
+              <div class="rebalance-field">
+                <label for="rebalance-freq">Rebalancing</label>
+                <select id="rebalance-freq">
+                  <option value="1">Monthly</option>
+                  <option value="3">Quarterly</option>
+                  <option value="6">Semi-Annually</option>
+                  <option value="12" selected>Annually</option>
+                  <option value="0">No Rebalancing (Buy &amp; Hold)</option>
+                </select>
+              </div>
+            </fieldset>
+
+            <div class="run-row">
+              <button type="button" class="run-button" id="run-backtest" disabled>Run Backtest</button>
+              <div class="run-status" id="run-status">Load all three datasets to continue.</div>
+            </div>
+          </form>
+        </section>
+
+        <section class="results-section hidden" id="results-section">
+          <h2 class="section-title">3. Results</h2>
+          <div class="results-stats" id="results-stats"></div>
+          <div class="results-canvas-card">
+            <div class="chart-controls">
+              <label class="toggle">
+                <input type="checkbox" id="chart-log-toggle">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span class="toggle-text">Log scale</span>
+              </label>
+              <span class="log-scale-note hidden" id="log-scale-note">Log scale can't show $0 or negative balances — failed cycles are flattened to the bottom edge.</span>
+              <span class="hover-hint">Hover a line, hold <kbd>Shift</kbd> to lock onto it and scrub its full history. Click a line for its month-by-month detail.</span>
+            </div>
+            <canvas id="results-canvas" class="results-canvas"></canvas>
+            <div class="chart-tooltip hidden" id="chart-tooltip"></div>
+          </div>
+          <div class="cycle-detail-section collapsible hidden" id="cycle-detail-section">
+            <div class="cycle-detail-header">
+              <button type="button" class="panel-toggle" aria-expanded="true" title="Minimize or expand">
+                <span class="chevron"></span>
+                <span>
+                  <span class="cycle-detail-title" id="cycle-detail-title"></span>
+                  <span class="cycle-detail-summary" id="cycle-detail-summary"></span>
+                </span>
+              </button>
+              <div class="cycle-detail-actions">
+                <button type="button" class="detail-button primary" id="cycle-download">Download CSV</button>
+                <button type="button" class="detail-button" id="cycle-clear">Close</button>
+              </div>
+            </div>
+            <div class="cycle-detail-scroll panel-body">
+              <table class="cycle-detail-table" id="cycle-detail-table"></table>
+            </div>
+          </div>
+          <div class="failure-list-section collapsible hidden" id="failure-list-section">
+            <button type="button" class="panel-toggle" aria-expanded="true" title="Minimize or expand">
+              <span class="chevron"></span>
+              <span class="failure-list-title" id="failure-list-title"></span>
+            </button>
+            <div class="failure-list panel-body" id="failure-list"></div>
+          </div>
+        </section>
+      </div>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="chart/script.js"></script>
+  <script src="sequence-risk/script.js"></script>
+  <script src="tabs.js"></script>
+</body>
+</html>

@@ -1,0 +1,995 @@
+:root {
+  --bg: #101218;
+  --surface: #17191f;
+  --border: #2c2f38;
+  --text-primary: #e6e8f0;
+  --text-secondary: #adafb8;
+  --up: #90e58c;
+  --down: #ffa9af;
+  --accent: #8ab4f8;
+  /* Same convention as the chart app: stocks green, bonds blue, the third
+     slot purple — here it's the inflation data (and, downstream, the
+     synthetic inflation-adjusted bond series derived from it). */
+  --series-stock: #90e58c;
+  --series-bond: #8ab4f8;
+  --series-inflation: #c792ea;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: "Google Sans", Roboto, Arial, sans-serif;
+}
+
+.page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+
+.header h1 {
+  font-size: 28px;
+  font-weight: 500;
+  margin: 0 0 12px;
+}
+
+.subtitle {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  max-width: 640px;
+  margin: 0 0 32px;
+}
+
+/* The landing page follows its subtitle with a short how-to list and a
+   link to the guide, so the gap below the subtitle moves down to the link. */
+.subtitle:has(+ .how-to) {
+  margin-bottom: 14px;
+}
+
+.how-to {
+  max-width: 640px;
+  margin: 0 0 14px;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.how-to li {
+  padding-left: 4px;
+}
+
+.guide-link-row {
+  margin: 0 0 32px;
+  font-size: 14px;
+}
+
+.guide-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.guide-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------------
+   Guide page (guide.html)
+   --------------------------------------------------------------------- */
+
+.guide {
+  max-width: 720px;
+}
+
+.guide h2 {
+  font-size: 20px;
+  font-weight: 500;
+  margin: 44px 0 12px;
+}
+
+.guide h3 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 26px 0 8px;
+}
+
+.guide p,
+.guide li {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.guide p {
+  margin: 0 0 14px;
+}
+
+.guide ul,
+.guide ol {
+  margin: 0 0 14px;
+  padding-left: 22px;
+}
+
+.guide li {
+  margin-bottom: 6px;
+}
+
+.guide strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.guide a {
+  color: var(--accent);
+}
+
+.guide code,
+.guide pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.guide code {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  padding: 1px 5px;
+  color: var(--text-primary);
+}
+
+.guide pre {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 0 0 14px;
+  overflow-x: auto;
+  color: var(--text-primary);
+  line-height: 1.6;
+}
+
+.guide-toc {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 14px 18px 8px;
+  margin: 0 0 8px;
+}
+
+.guide-toc ol {
+  margin: 0;
+}
+
+.figure {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 16px;
+  margin: 18px 0 20px;
+}
+
+.figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.figure figcaption,
+.figure-caption {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin-top: 12px;
+}
+
+.figure-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 13px;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+}
+
+.figure-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--key);
+}
+
+/* The four things that happen to the portfolio each month, in order. */
+.step-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.step-flow .step {
+  flex: 1 1 140px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.step-flow .step b {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.step-flow .step span {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.step-flow .step .step-num {
+  display: block;
+  font-size: 11px;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
+.guide-table-scroll {
+  overflow-x: auto;
+  margin: 0 0 14px;
+}
+
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.guide-table th,
+.guide-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 7px 12px 7px 0;
+  border-bottom: 1px solid var(--border);
+  line-height: 1.5;
+}
+
+.guide-table th {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.guide-table td {
+  color: var(--text-secondary);
+}
+
+.guide-table td:first-child {
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.section-title {
+  font-size: 16px;
+  font-weight: 500;
+  margin: 0 0 16px;
+  color: var(--text-primary);
+}
+
+.data-section {
+  margin-bottom: 36px;
+}
+
+.upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.file-upload input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.file-upload span {
+  display: inline-block;
+  padding: 8px 20px;
+  border-radius: 4px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.file-upload.data-stock span { border-color: var(--series-stock); color: var(--series-stock); }
+.file-upload.data-stock span:hover { background: rgba(144, 229, 140, 0.1); }
+.file-upload.data-bond span { border-color: var(--series-bond); color: var(--series-bond); }
+.file-upload.data-bond span:hover { background: rgba(138, 180, 248, 0.1); }
+.file-upload.data-inflation span { border-color: var(--series-inflation); color: var(--series-inflation); }
+.file-upload.data-inflation span:hover { background: rgba(199, 146, 234, 0.1); }
+
+.file-upload.data-stock span.loaded { background: rgba(144, 229, 140, 0.18); }
+.file-upload.data-bond span.loaded { background: rgba(138, 180, 248, 0.18); }
+.file-upload.data-inflation span.loaded { background: rgba(199, 146, 234, 0.18); }
+
+.data-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.data-card {
+  flex: 1 1 220px;
+  min-width: 200px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border-left: 3px solid var(--card-color, var(--text-secondary));
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.data-card.data-stock { --card-color: var(--series-stock); }
+.data-card.data-bond { --card-color: var(--series-bond); }
+.data-card.data-inflation { --card-color: var(--series-inflation); }
+
+.data-card-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.data-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--card-color, var(--text-secondary));
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.data-swatch.data-stock { --card-color: var(--series-stock); }
+.data-swatch.data-bond { --card-color: var(--series-bond); }
+.data-swatch.data-inflation { --card-color: var(--series-inflation); }
+
+.data-card-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.data-card-filename {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-card-range {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.common-range {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: rgba(138, 180, 248, 0.08);
+  border: 1px solid rgba(138, 180, 248, 0.25);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.common-range.invalid {
+  background: rgba(255, 169, 175, 0.08);
+  border-color: rgba(255, 169, 175, 0.3);
+  color: var(--down);
+}
+
+.hidden {
+  display: none !important;
+}
+
+.config-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 24px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.field label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.field input[type="number"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  border-radius: 4px;
+  padding: 8px 10px;
+  width: 100%;
+}
+
+.field input[type="number"]:focus {
+  outline: 1px solid var(--accent);
+}
+
+.field-input {
+  position: relative;
+}
+
+.field-input.prefix-dollar input {
+  padding-left: 22px;
+}
+
+.field-input.prefix-dollar::before {
+  content: "$";
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.field-input.suffix-percent input {
+  padding-right: 26px;
+}
+
+.field-input.suffix-percent::after {
+  content: "%";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.allocation {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  align-items: end;
+}
+
+.allocation legend {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 0 4px;
+}
+
+.alloc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.alloc-field label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.alloc-total {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--up);
+}
+
+.alloc-total.invalid {
+  color: var(--down);
+}
+
+.rebalance-field {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+
+.rebalance-field label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.rebalance-field select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  border-radius: 4px;
+  padding: 7px 10px;
+}
+
+.rebalance-field select:focus {
+  outline: 1px solid var(--accent);
+}
+
+.run-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.run-button {
+  padding: 10px 24px;
+  border-radius: 4px;
+  background: var(--border);
+  color: var(--text-secondary);
+  border: none;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: not-allowed;
+}
+
+.run-button:not(:disabled) {
+  background: var(--accent);
+  color: #101218;
+  cursor: pointer;
+}
+
+.run-status {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.run-status.ready {
+  color: var(--up);
+}
+
+.run-status.error {
+  color: var(--down);
+}
+
+.results-section {
+  margin-top: 36px;
+}
+
+.results-stats {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+
+.results-stats .headline {
+  font-size: 16px;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.results-stats .success-rate {
+  font-weight: 600;
+}
+
+.results-stats .success-rate.good {
+  color: var(--up);
+}
+
+.results-stats .success-rate.bad {
+  color: var(--down);
+}
+
+.results-canvas-card {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 16px 8px;
+}
+
+.chart-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-primary);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  z-index: 5;
+  min-width: 140px;
+}
+
+.chart-tooltip .tooltip-value {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 2px 0;
+}
+
+.chart-tooltip .tooltip-start,
+.chart-tooltip .tooltip-year {
+  color: var(--text-secondary);
+}
+
+.chart-tooltip .tooltip-locked {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.chart-tooltip .tooltip-hint {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.chart-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 0 8px 12px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.toggle-track {
+  width: 34px;
+  height: 14px;
+  border-radius: 999px;
+  background: #3c3f4a;
+  position: relative;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.toggle-thumb {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #8b8d97;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.toggle input:checked + .toggle-track {
+  background: rgba(138, 180, 248, 0.35);
+}
+
+.toggle input:checked + .toggle-track .toggle-thumb {
+  transform: translateX(14px);
+  background: var(--accent);
+}
+
+.toggle-text {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.log-scale-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.hover-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.hover-hint kbd {
+  font-family: inherit;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.results-canvas {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+}
+
+.cycle-detail-section {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.cycle-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+
+.cycle-detail-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--accent);
+  margin: 0 0 2px;
+}
+
+.cycle-detail-summary {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Shared by the two panels under the chart: a header button that
+   minimizes/expands the scrolling body beneath it. */
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.panel-toggle .chevron {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 3px;
+  border-right: 2px solid var(--text-primary);
+  border-bottom: 2px solid var(--text-primary);
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+}
+
+.collapsed .panel-toggle .chevron {
+  transform: rotate(-45deg);
+  margin-bottom: 0;
+}
+
+.collapsed .panel-body {
+  display: none;
+}
+
+/* Always-visible, high-contrast scrollbars for those bodies — the default
+   macOS overlay bars are near-invisible on this background and disappear
+   when idle. */
+.panel-body::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+.panel-body::-webkit-scrollbar-track {
+  background: #23262f;
+}
+
+.panel-body::-webkit-scrollbar-thumb {
+  background: #9a9eab;
+  border-radius: 7px;
+  border: 3px solid #23262f;
+}
+
+.panel-body::-webkit-scrollbar-thumb:hover {
+  background: #d3d6e0;
+}
+
+.panel-body::-webkit-scrollbar-corner {
+  background: #23262f;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .panel-body {
+    scrollbar-color: #9a9eab #23262f;
+  }
+}
+
+.cycle-detail-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.detail-button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.detail-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.detail-button.primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.detail-button.primary:hover {
+  background: rgba(138, 180, 248, 0.12);
+}
+
+.cycle-detail-scroll {
+  max-height: 75vh;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+.cycle-detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cycle-detail-table th,
+.cycle-detail-table td {
+  padding: 5px 8px;
+  text-align: right;
+}
+
+/* Headers wrap onto two lines so all twelve columns fit the page width
+   without a horizontal scroll hiding the portfolio value. */
+.cycle-detail-table th {
+  white-space: normal;
+  vertical-align: bottom;
+  line-height: 1.3;
+}
+
+.cycle-detail-table th:nth-child(2),
+.cycle-detail-table td:nth-child(2) {
+  text-align: left;
+}
+
+.cycle-detail-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: inset 0 -1px 0 var(--border);
+  cursor: help;
+}
+
+.cycle-detail-table td {
+  color: var(--text-secondary);
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.cycle-detail-table td:nth-child(11) {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.cycle-detail-table tr.depleted td:nth-child(11) {
+  color: var(--down);
+}
+
+.failure-list-section {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.failure-list-section > .panel-toggle {
+  width: 100%;
+  padding: 12px 16px;
+}
+
+.failure-list-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* A grid rather than CSS columns: columns inside a fixed-height box
+   overflow sideways, which made this scroll horizontally. Reads left to
+   right, then down. */
+.failure-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  column-gap: 20px;
+  max-height: 60vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  padding: 10px 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.failure-list-item {
+  break-inside: avoid;
+  padding: 2px 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.failure-list-item:hover {
+  color: var(--text-primary);
+}
+
+.failure-list-item .arrow {
+  color: var(--down);
+  margin: 0 4px;
+}
+
+@media (max-width: 600px) {
+  .config-form {
+    grid-template-columns: 1fr;
+  }
+  .allocation {
+    grid-template-columns: 1fr;
+  }
+}

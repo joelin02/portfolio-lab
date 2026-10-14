@@ -1,0 +1,104 @@
+/* Page-wide rules shared by both tools. Each tool's own stylesheet
+   (chart/style.css, sequence-risk/style.css) is scoped to its view. */
+
+:root {
+  --bg: #101218;
+  --surface: #17191f;
+  --border: #2c2f38;
+  --text-primary: #e6e8f0;
+  --text-secondary: #adafb8;
+  --up: #90e58c;
+  --up-bg: rgba(144, 229, 140, 0.12);
+  --down: #ffa9af;
+  --down-bg: rgba(255, 169, 175, 0.12);
+  --accent: #8ab4f8;
+  --series-1: #90e58c;
+  --series-2: #8ab4f8;
+  --series-3: #c792ea;
+  --series-stock: #90e58c;
+  --series-bond: #8ab4f8;
+  --series-inflation: #c792ea;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: "Google Sans", Roboto, Arial, sans-serif;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(16, 18, 24, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+  max-width: 1720px;
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  min-height: 56px;
+}
+
+.brand {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  align-self: stretch;
+  overflow-x: auto;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.view[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 600px) {
+  .topbar-inner {
+    gap: 16px;
+    padding: 0 16px;
+  }
+
+  .brand {
+    display: none;
+  }
+}
