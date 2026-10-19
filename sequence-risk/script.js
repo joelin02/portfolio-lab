@@ -728,6 +728,7 @@
     lastRunConfig = config;
     unpinCycle();
     drawResultsChart(cycles, config.years);
+    selectedReturnBin = null; // a new run means new bins
     drawReturnHistograms(run.timeline);
   }
 
@@ -757,7 +758,13 @@
   const returnsTooltip = document.getElementById('returns-tooltip');
   const returnsAnnualizeToggle = document.getElementById('returns-annualize');
 
+  // The bar whose periods are listed under its row, kept as plain values
+  // ({ months, seriesName, binIndex }) so a resize redraw can reopen it.
+  // Bins depend on the annualize setting, so flipping that clears it.
+  let selectedReturnBin = null;
+
   returnsAnnualizeToggle.addEventListener('change', () => {
+    selectedReturnBin = null;
     if (lastRunTimeline) drawReturnHistograms(lastRunTimeline);
   });
 
@@ -812,14 +819,20 @@
       // shapes can be compared side by side at a glance.
       const all = stockVals.concat(bondVals);
       const x = d3.scaleLinear().domain(d3.extent(all)).nice(8);
-      const bin = d3.bin().domain(x.domain()).thresholds(d3.range(HIST_BIN_COUNT).map((i) => x.domain()[0] + (i * (x.domain()[1] - x.domain()[0])) / HIST_BIN_COUNT));
-      const stockBins = bin(stockVals);
-      const bondBins = bin(bondVals);
+      // Binned by window index rather than value, so a clicked bar can
+      // name the exact start and end months of every window in it.
+      const thresholds = d3.range(HIST_BIN_COUNT).map((i) => x.domain()[0] + (i * (x.domain()[1] - x.domain()[0])) / HIST_BIN_COUNT);
+      const binIndices = (vals) => d3.bin().value((i) => vals[i]).domain(x.domain()).thresholds(thresholds)(d3.range(vals.length));
+      const stockBins = binIndices(stockVals);
+      const bondBins = binIndices(bondVals);
       const yMax = d3.max(stockBins.concat(bondBins), (b) => b.length);
 
       const pair = document.createElement('div');
       pair.className = 'returns-pair';
       row.appendChild(pair);
+      const detail = document.createElement('div');
+      detail.className = 'returns-detail hidden';
+      row.appendChild(detail);
       returnsGridEl.appendChild(row);
 
       [
@@ -837,12 +850,13 @@
             <span class="returns-card-stats">median ${formatReturnPct(median)} · ${negShare > 0 && negShare < 0.01 ? (negShare * 100).toFixed(1) : (negShare * 100).toFixed(0)}% below 0 · range ${formatReturnPct(sorted[0], 0)} to ${formatReturnPct(sorted[sorted.length - 1], 0)}</span>
           </div>`;
         pair.appendChild(card);
-        drawHistogram(card, s, x, yMax, median, h.label);
+        drawHistogram(card, s, x, yMax, median, h, { keys, kind, detail });
       });
     });
   }
 
-  function drawHistogram(card, series, xBase, yMax, median, horizonLabel) {
+  function drawHistogram(card, series, xBase, yMax, median, horizon, ctx) {
+    const horizonLabel = horizon.label;
     const width = Math.max(240, card.clientWidth - 16);
     const height = 170;
     const margin = { top: 8, right: 10, bottom: 24, left: 40 };
@@ -900,6 +914,14 @@
 
     // Full-height hit targets per bin, so even a 1-count bar is easy to hover.
     const hover = svg.append('rect').attr('class', 'returns-hover').attr('y', margin.top).attr('height', innerH);
+    const selected = svg.append('rect').attr('class', 'returns-selected').attr('y', margin.top).attr('height', innerH);
+    if (selectedReturnBin && selectedReturnBin.months === horizon.months && selectedReturnBin.seriesName === series.name) {
+      const b = series.bins[selectedReturnBin.binIndex];
+      if (b && b.length) {
+        selected.attr('x', x(b.x0)).attr('width', Math.max(1, x(b.x1) - x(b.x0))).classed('visible', true);
+        showReturnPeriods(series, b, horizon, ctx);
+      }
+    }
     svg.append('g')
       .selectAll('rect')
       .data(series.bins)
@@ -909,12 +931,22 @@
       .attr('y', margin.top)
       .attr('height', innerH)
       .attr('fill', 'transparent')
+      .style('cursor', (b) => (b.length ? 'pointer' : null))
+      .on('click', (event, b) => {
+        if (!b.length) return;
+        selectedReturnBin = { months: horizon.months, seriesName: series.name, binIndex: series.bins.indexOf(b) };
+        document.querySelectorAll('#returns-grid .returns-selected').forEach((el) => el.classList.remove('visible'));
+        document.querySelectorAll('#returns-grid .returns-detail').forEach((el) => el.classList.add('hidden'));
+        selected.attr('x', x(b.x0)).attr('width', Math.max(1, x(b.x1) - x(b.x0))).classed('visible', true);
+        showReturnPeriods(series, b, horizon, ctx);
+      })
       .on('mousemove', (event, b) => {
         hover.attr('x', x(b.x0)).attr('width', Math.max(1, x(b.x1) - x(b.x0))).classed('visible', true);
         returnsTooltip.innerHTML = `
           <div class="tooltip-start">${series.name} · ${horizonLabel}</div>
           <div class="tooltip-value">${formatReturnPct(b.x0)} to ${formatReturnPct(b.x1)}</div>
-          <div class="tooltip-year">${b.length.toLocaleString()} window${b.length === 1 ? '' : 's'} (${((b.length / total) * 100).toFixed(1)}%)</div>`;
+          <div class="tooltip-year">${b.length.toLocaleString()} window${b.length === 1 ? '' : 's'} (${((b.length / total) * 100).toFixed(1)}%)</div>
+          ${b.length ? '<div class="tooltip-hint">Click to list these periods</div>' : ''}`;
         returnsTooltip.classList.remove('hidden');
         const host = returnsTooltip.parentElement.getBoundingClientRect();
         let left = event.clientX - host.left + 12;
@@ -926,6 +958,110 @@
         hover.classed('visible', false);
         returnsTooltip.classList.add('hidden');
       });
+  }
+
+  // Lists every window in a clicked bar under its row. Overlapping windows
+  // that start in consecutive months land in the same bar in runs, so
+  // they're grouped into stretches (one line each, expandable to the
+  // individual windows) — a bar with 300 windows usually reads as a
+  // dozen or so stretches.
+  function showReturnPeriods(series, b, horizon, { keys, kind, detail }) {
+    const periods = b.slice().sort((p, q) => p - q).map((i) => ({
+      start: keys[i],
+      end: keys[i + horizon.months],
+      r: series.vals[i],
+    }));
+
+    const stretches = [];
+    b.slice().sort((p, q) => p - q).forEach((i, n) => {
+      const last = stretches[stretches.length - 1];
+      if (last && last.endIdx === i - 1) {
+        last.endIdx = i;
+        last.periods.push(periods[n]);
+      } else {
+        stretches.push({ endIdx: i, periods: [periods[n]] });
+      }
+    });
+
+    const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : /(s|ch)$/.test(word) ? 'es' : 's'}`;
+    const periodLine = (p) => `${formatMonthKey(p.start)} → ${formatMonthKey(p.end)}`;
+    const stretchRows = stretches.map((st) => {
+      const first = st.periods[0];
+      const lastP = st.periods[st.periods.length - 1];
+      const rs = st.periods.map((p) => p.r);
+      const range = rs.length === 1
+        ? formatReturnPct(rs[0], 2)
+        : `${formatReturnPct(d3.min(rs), 2)} to ${formatReturnPct(d3.max(rs), 2)}`;
+      if (st.periods.length === 1) {
+        return `<div class="returns-stretch single"><span class="stretch-dates">${periodLine(first)}</span><span class="stretch-count">1 period</span><span class="stretch-range">${range}</span></div>`;
+      }
+      return `
+        <details class="returns-stretch">
+          <summary>
+            <span class="stretch-dates">Starting ${formatMonthKey(first.start)} – ${formatMonthKey(lastP.start)}<span class="stretch-ends">ending ${formatMonthKey(first.end)} – ${formatMonthKey(lastP.end)}</span></span>
+            <span class="stretch-count">${plural(st.periods.length, 'period')}</span>
+            <span class="stretch-range">${range}</span>
+          </summary>
+          <div class="stretch-periods">
+            ${st.periods.map((p) => `<div><span>${periodLine(p)}</span><span>${formatReturnPct(p.r, 2)}</span></div>`).join('')}
+          </div>
+        </details>`;
+    }).join('');
+
+    detail.innerHTML = `
+      <div class="returns-detail-header">
+        <div>
+          <div class="returns-detail-title"><span class="data-swatch ${series.cls}"></span>${series.name} · ${horizon.label} · ${formatReturnPct(b.x0)} to ${formatReturnPct(b.x1)} ${kind} real return</div>
+          <div class="returns-detail-summary">${plural(periods.length, 'period')}, in ${plural(stretches.length, 'stretch')} of back-to-back start months. Expand a stretch to see each period.</div>
+        </div>
+        <div class="cycle-detail-actions">
+          <button type="button" class="detail-button primary" data-action="download">Download CSV</button>
+          <button type="button" class="detail-button" data-action="close">Close</button>
+        </div>
+      </div>
+      <div class="returns-detail-strip"></div>
+      <div class="returns-detail-list">${stretchRows}</div>`;
+    detail.classList.remove('hidden');
+    drawPeriodStrip(detail.querySelector('.returns-detail-strip'), b, keys, horizon.months, series.color);
+
+    detail.querySelector('[data-action="close"]').addEventListener('click', () => {
+      selectedReturnBin = null;
+      detail.classList.add('hidden');
+      detail.parentElement.querySelectorAll('.returns-selected').forEach((el) => el.classList.remove('visible'));
+    });
+    detail.querySelector('[data-action="download"]').addEventListener('click', () => {
+      const lines = [`Start,End,${kind === 'annualized' ? 'Annualized' : 'Total'} real return (%)`];
+      periods.forEach((p) => lines.push(`${p.start},${p.end},${(p.r * 100).toFixed(4)}`));
+      const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `real-returns-${series.name.toLowerCase()}-${horizon.months}mo-${(b.x0 * 100).toFixed(1)}-to-${(b.x1 * 100).toFixed(1)}pct.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  // A timeline of the whole data range with a tick at each start month in
+  // the bar, so clusters (and empty eras) show at a glance before reading
+  // the list.
+  function drawPeriodStrip(el, startIndices, keys, months, color) {
+    const width = Math.max(240, el.clientWidth - 24); // minus the side padding
+    const height = 44;
+    const margin = { left: 12, right: 12, top: 6 };
+    const lastStart = keys.length - 1 - months; // final possible start month
+    const x = d3.scaleLinear().domain([0, Math.max(1, lastStart)]).range([margin.left, width - margin.right]);
+    const svg = d3.select(el).append('svg').attr('class', 'returns-svg').attr('width', width).attr('height', height)
+      .attr('role', 'img').attr('aria-label', 'Where in history these periods started');
+    svg.append('rect').attr('x', margin.left).attr('y', margin.top).attr('width', width - margin.left - margin.right).attr('height', 14).attr('class', 'strip-track');
+    svg.append('g').selectAll('rect').data(startIndices).join('rect')
+      .attr('x', (i) => x(i) - 0.5).attr('y', margin.top).attr('width', Math.max(1, x(1) - x(0))).attr('height', 14)
+      .attr('fill', color);
+    const years = d3.ticks(Number(keys[0].slice(0, 4)), Number(keys[lastStart].slice(0, 4)), Math.max(3, Math.floor(width / 90)));
+    const idxForYear = (y) => (y - Number(keys[0].slice(0, 4))) * 12 - (Number(keys[0].slice(5)) - 1);
+    svg.append('g').attr('class', 'returns-axis').selectAll('text').data(years.filter((y) => idxForYear(y) >= 0 && idxForYear(y) <= lastStart)).join('text')
+      .attr('x', (y) => x(idxForYear(y))).attr('y', margin.top + 30).attr('text-anchor', 'middle').text((y) => y);
   }
 
   // ---------------------------------------------------------------------
