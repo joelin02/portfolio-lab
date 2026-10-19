@@ -291,6 +291,25 @@
             </button>
             <div class="failure-list panel-body" id="failure-list"></div>
           </div>
+          <div class="returns-section" id="returns-section">
+            <div class="returns-header">
+              <div>
+                <h3 class="returns-title">Distribution of real returns</h3>
+                <p class="returns-subtitle" id="returns-subtitle"></p>
+              </div>
+              <div class="returns-controls">
+                <span class="returns-legend"><span class="data-swatch data-stock"></span>Stocks</span>
+                <span class="returns-legend"><span class="data-swatch data-bond"></span>Bonds</span>
+                <label class="toggle">
+                  <input type="checkbox" id="returns-annualize" checked>
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  <span class="toggle-text">Annualize multi-year returns</span>
+                </label>
+              </div>
+            </div>
+            <div class="returns-grid" id="returns-grid"></div>
+            <div class="returns-tooltip hidden" id="returns-tooltip"></div>
+          </div>
         </section>
       </div>
   </section>

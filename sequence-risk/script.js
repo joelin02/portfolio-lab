@@ -728,6 +728,204 @@
     lastRunConfig = config;
     unpinCycle();
     drawResultsChart(cycles, config.years);
+    drawReturnHistograms(run.timeline);
+  }
+
+  // ---------------------------------------------------------------------
+  // Real return histograms
+  // ---------------------------------------------------------------------
+
+  // Every rolling window of each horizon over the full common monthly
+  // timeline (not just the retirement-length cycles), so the distributions
+  // describe the loaded data itself. Real = the asset's growth divided by
+  // inflation's growth over the same window.
+  const RETURN_HORIZONS = [
+    { months: 1, label: '1 month' },
+    { months: 3, label: '3 months' },
+    { months: 12, label: '1 year' },
+    { months: 24, label: '2 years' },
+    { months: 60, label: '5 years' },
+    { months: 120, label: '10 years' },
+    { months: 180, label: '15 years' },
+    { months: 240, label: '20 years' },
+    { months: 360, label: '30 years' },
+  ];
+  const HIST_BIN_COUNT = 40;
+
+  const returnsGridEl = document.getElementById('returns-grid');
+  const returnsSubtitleEl = document.getElementById('returns-subtitle');
+  const returnsTooltip = document.getElementById('returns-tooltip');
+  const returnsAnnualizeToggle = document.getElementById('returns-annualize');
+
+  returnsAnnualizeToggle.addEventListener('change', () => {
+    if (lastRunTimeline) drawReturnHistograms(lastRunTimeline);
+  });
+
+  function rollingRealReturns(prices, inflPrices, months, annualize) {
+    const out = [];
+    for (let i = 0; i + months < prices.length; i++) {
+      const growth = (prices[i + months] / prices[i]) / (inflPrices[i + months] / inflPrices[i]);
+      out.push(annualize && months > 12 ? Math.pow(growth, 12 / months) - 1 : growth - 1);
+    }
+    return out;
+  }
+
+  function formatReturnPct(r, digits = 1) {
+    const v = r * 100;
+    return `${v > 0 ? '+' : ''}${v.toFixed(digits)}%`;
+  }
+
+  function drawReturnHistograms(timeline) {
+    const { keys, stockPrices, bondPrices, inflPrices } = timeline;
+    const annualize = returnsAnnualizeToggle.checked;
+    returnsSubtitleEl.textContent =
+      `Every rolling window from ${formatMonthKey(keys[0])} to ${formatMonthKey(keys[keys.length - 1])}, after inflation. ` +
+      (annualize
+        ? 'Windows of 1 year or less show the total return; longer windows show the annualized return per year.'
+        : 'Each window shows its total return over the whole period.') +
+      ' Dashed line = median, solid line = 0%. Windows overlap, so neighboring ones share most of their months.';
+    returnsTooltip.classList.add('hidden');
+    returnsGridEl.innerHTML = '';
+
+    RETURN_HORIZONS.forEach((h) => {
+      const row = document.createElement('div');
+      row.className = 'returns-row';
+      const stockVals = rollingRealReturns(stockPrices, inflPrices, h.months, annualize);
+      const bondVals = rollingRealReturns(bondPrices, inflPrices, h.months, annualize);
+      const kind = annualize && h.months > 12 ? 'annualized' : 'total';
+
+      const heading = document.createElement('div');
+      heading.className = 'returns-row-title';
+      heading.innerHTML = `<strong>${h.label}</strong><span>${stockVals.length ? `${stockVals.length.toLocaleString()} windows · ${kind} real return` : ''}</span>`;
+      row.appendChild(heading);
+
+      if (!stockVals.length) {
+        const empty = document.createElement('div');
+        empty.className = 'returns-empty';
+        empty.textContent = `Not enough data — needs more than ${h.label} of overlapping months.`;
+        row.appendChild(empty);
+        returnsGridEl.appendChild(row);
+        return;
+      }
+
+      // Stocks and bonds share both axes within a horizon so the two
+      // shapes can be compared side by side at a glance.
+      const all = stockVals.concat(bondVals);
+      const x = d3.scaleLinear().domain(d3.extent(all)).nice(8);
+      const bin = d3.bin().domain(x.domain()).thresholds(d3.range(HIST_BIN_COUNT).map((i) => x.domain()[0] + (i * (x.domain()[1] - x.domain()[0])) / HIST_BIN_COUNT));
+      const stockBins = bin(stockVals);
+      const bondBins = bin(bondVals);
+      const yMax = d3.max(stockBins.concat(bondBins), (b) => b.length);
+
+      const pair = document.createElement('div');
+      pair.className = 'returns-pair';
+      row.appendChild(pair);
+      returnsGridEl.appendChild(row);
+
+      [
+        { name: 'Stocks', cls: 'data-stock', color: 'var(--series-stock)', vals: stockVals, bins: stockBins },
+        { name: 'Bonds', cls: 'data-bond', color: 'var(--series-bond)', vals: bondVals, bins: bondBins },
+      ].forEach((s) => {
+        const card = document.createElement('div');
+        card.className = 'returns-card';
+        const sorted = s.vals.slice().sort((a, b) => a - b);
+        const median = d3.quantileSorted(sorted, 0.5);
+        const negShare = sorted.filter((v) => v < 0).length / sorted.length;
+        card.innerHTML = `
+          <div class="returns-card-header">
+            <span class="data-swatch ${s.cls}"></span><span class="returns-card-name">${s.name}</span>
+            <span class="returns-card-stats">median ${formatReturnPct(median)} · ${negShare > 0 && negShare < 0.01 ? (negShare * 100).toFixed(1) : (negShare * 100).toFixed(0)}% below 0 · range ${formatReturnPct(sorted[0], 0)} to ${formatReturnPct(sorted[sorted.length - 1], 0)}</span>
+          </div>`;
+        pair.appendChild(card);
+        drawHistogram(card, s, x, yMax, median, h.label);
+      });
+    });
+  }
+
+  function drawHistogram(card, series, xBase, yMax, median, horizonLabel) {
+    const width = Math.max(240, card.clientWidth - 16);
+    const height = 170;
+    const margin = { top: 8, right: 10, bottom: 24, left: 40 };
+    const innerW = width - margin.left - margin.right;
+    const innerH = height - margin.top - margin.bottom;
+    const x = xBase.copy().range([margin.left, margin.left + innerW]);
+    const y = d3.scaleLinear().domain([0, yMax]).nice(4).range([margin.top + innerH, margin.top]);
+    const total = series.vals.length;
+
+    const svg = d3.select(card).append('svg')
+      .attr('class', 'returns-svg')
+      .attr('width', width)
+      .attr('height', height)
+      .attr('role', 'img')
+      .attr('aria-label', `${series.name} real returns over ${horizonLabel}: median ${formatReturnPct(median)}`);
+
+    svg.append('g')
+      .attr('class', 'returns-grid-lines')
+      .selectAll('line')
+      .data(y.ticks(4))
+      .join('line')
+      .attr('x1', margin.left).attr('x2', margin.left + innerW)
+      .attr('y1', (d) => y(d)).attr('y2', (d) => y(d));
+
+    svg.append('g')
+      .attr('class', 'returns-axis')
+      .attr('transform', `translate(${margin.left},0)`)
+      .call(d3.axisLeft(y).ticks(4).tickSize(0).tickPadding(6).tickFormat(d3.format('~s')))
+      .call((g) => g.select('.domain').remove());
+
+    svg.append('g')
+      .attr('class', 'returns-axis')
+      .attr('transform', `translate(0,${margin.top + innerH})`)
+      .call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(innerW / 60))).tickSizeOuter(0).tickFormat((d) => formatReturnPct(d, 0)));
+
+    const barGap = 1;
+    svg.append('g')
+      .selectAll('rect')
+      .data(series.bins.filter((b) => b.length))
+      .join('rect')
+      .attr('x', (b) => x(b.x0) + barGap / 2)
+      .attr('width', (b) => Math.max(1, x(b.x1) - x(b.x0) - barGap))
+      .attr('y', (b) => y(b.length))
+      .attr('height', (b) => y(0) - y(b.length))
+      .attr('rx', 1)
+      .attr('fill', series.color);
+
+    const zeroX = x(0);
+    if (zeroX >= margin.left && zeroX <= margin.left + innerW) {
+      svg.append('line').attr('class', 'returns-zero')
+        .attr('x1', zeroX).attr('x2', zeroX).attr('y1', margin.top).attr('y2', margin.top + innerH);
+    }
+    svg.append('line').attr('class', 'returns-median')
+      .attr('x1', x(median)).attr('x2', x(median)).attr('y1', margin.top).attr('y2', margin.top + innerH);
+
+    // Full-height hit targets per bin, so even a 1-count bar is easy to hover.
+    const hover = svg.append('rect').attr('class', 'returns-hover').attr('y', margin.top).attr('height', innerH);
+    svg.append('g')
+      .selectAll('rect')
+      .data(series.bins)
+      .join('rect')
+      .attr('x', (b) => x(b.x0))
+      .attr('width', (b) => Math.max(1, x(b.x1) - x(b.x0)))
+      .attr('y', margin.top)
+      .attr('height', innerH)
+      .attr('fill', 'transparent')
+      .on('mousemove', (event, b) => {
+        hover.attr('x', x(b.x0)).attr('width', Math.max(1, x(b.x1) - x(b.x0))).classed('visible', true);
+        returnsTooltip.innerHTML = `
+          <div class="tooltip-start">${series.name} · ${horizonLabel}</div>
+          <div class="tooltip-value">${formatReturnPct(b.x0)} to ${formatReturnPct(b.x1)}</div>
+          <div class="tooltip-year">${b.length.toLocaleString()} window${b.length === 1 ? '' : 's'} (${((b.length / total) * 100).toFixed(1)}%)</div>`;
+        returnsTooltip.classList.remove('hidden');
+        const host = returnsTooltip.parentElement.getBoundingClientRect();
+        let left = event.clientX - host.left + 12;
+        if (left + 180 > host.width) left = event.clientX - host.left - 192;
+        returnsTooltip.style.left = left + 'px';
+        returnsTooltip.style.top = (event.clientY - host.top - 12) + 'px';
+      })
+      .on('mouseleave', () => {
+        hover.classed('visible', false);
+        returnsTooltip.classList.add('hidden');
+      });
   }
 
   // ---------------------------------------------------------------------
@@ -1078,6 +1276,7 @@
   window.addEventListener('resize', () => {
     if (!resultsSection.classList.contains('hidden') && lastRunCycles) {
       drawResultsChart(lastRunCycles, lastRunYears);
+      drawReturnHistograms(lastRunTimeline);
     }
   });
 
