@@ -375,5 +375,61 @@
     return { swr, worst, survived, ends };
   }
 
-  root.OptimizerCore = { RULES, END_STATS, proRataEnd, orderEnd, withdraw, incomeAt, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
+  // The mix's own investment record over the whole timeline, with no
+  // withdrawals: rebalanced every `every` months (0 = never). Returns real
+  // (inflation-adjusted) CAGR and max drawdown as fractions, and Sharpe and
+  // Sortino ratios, annualized from monthly returns in excess of a hurdle:
+  // inflation plus `hurdles[h]` a year (e.g. [0, 0.01]), one pair per hurdle.
+  function seriesStats(d, ws, wb, wi, every, hurdles) {
+    const { fs, fb, fi, fI } = d;
+    const n = fs.length;
+    let bs = ws;
+    let bb = wb;
+    let bi = wi;
+    let real = 1;
+    let peak = 1;
+    let mdd = 0;
+    const H = hurdles.length;
+    const sum = new Float64Array(H);
+    const sumSq = new Float64Array(H);
+    const down = new Float64Array(H);
+    for (let t = 0; t < n; t++) {
+      const before = bs + bb + bi;
+      bs *= fs[t];
+      bb *= fb[t];
+      bi *= fi[t];
+      const after = bs + bb + bi;
+      const r = after / before - 1;
+      real *= (1 + r) / fI[t];
+      if (real > peak) peak = real;
+      const dd = real / peak - 1;
+      if (dd < mdd) mdd = dd;
+      for (let h = 0; h < H; h++) {
+        const x = r - (fI[t] - 1) - hurdles[h] / 12;
+        sum[h] += x;
+        sumSq[h] += x * x;
+        if (x < 0) down[h] += x * x;
+      }
+      if (every && (t + 1) % every === 0) {
+        bs = after * ws;
+        bb = after * wb;
+        bi = after * wi;
+      }
+    }
+    const cagr = Math.pow(real, 12 / n) - 1;
+    const sharpe = [];
+    const sortino = [];
+    for (let h = 0; h < H; h++) {
+      const mean = sum[h] / n;
+      const sd = Math.sqrt(Math.max(0, sumSq[h] / n - mean * mean));
+      const dsd = Math.sqrt(down[h] / n);
+      // A riskless mix (no variation, or no month below the hurdle) has no
+      // finite ratio; report 0 if it just matches the hurdle.
+      sharpe.push(sd > 1e-12 ? (mean / sd) * Math.sqrt(12) : mean > 1e-12 ? Infinity : mean < -1e-12 ? -Infinity : 0);
+      sortino.push(dsd > 1e-12 ? (mean / dsd) * Math.sqrt(12) : mean > 1e-12 ? Infinity : mean < -1e-12 ? -Infinity : 0);
+    }
+    return { cagr, mdd, mar: mdd < 0 ? cagr / -mdd : Infinity, sharpe, sortino };
+  }
+
+  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, incomeAt, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
 })(globalThis);

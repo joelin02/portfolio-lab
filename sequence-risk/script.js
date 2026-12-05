@@ -596,6 +596,7 @@
       allocInflation: Number(allocInflationInput.value),
       withdrawalRule: rule,
       rebalanceEveryMonths: rule === 'prorata' ? Number(rebalanceFreqInput.value) : 0, // 0 = never
+      rebalanceSettingMonths: Number(rebalanceFreqInput.value), // the dropdown, even when the rule turns it off
       income: incomeAnnual > 0
         ? {
           annual: incomeAnnual,

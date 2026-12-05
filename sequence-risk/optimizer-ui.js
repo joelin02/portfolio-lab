@@ -25,6 +25,9 @@
   const basisInputs = document.querySelectorAll('input[name="opt-end-basis"]');
   const basisRow = basisInputs[0].closest('.opt-control-row');
   const basisUserLabel = document.getElementById('opt-basis-user');
+  const hurdleInputs = document.querySelectorAll('input[name="opt-hurdle"]');
+  const hurdleRow = document.getElementById('opt-hurdle-row');
+  const HURDLES = [0, 0.01];
   const flatNoteEl = document.getElementById('opt-flat-note');
   const scatter = document.getElementById('opt-scatter');
   const scatterTip = document.getElementById('opt-scatter-tooltip');
@@ -156,7 +159,7 @@
 
   function show(r) {
     const ranked = Array.from(grid.keys()).sort((a, b) => r.swr[b] - r.swr[a] || r.survived[b] - r.survived[a]);
-    res = { ...r, ranked, best: ranked[0] };
+    res = { ...r, ranked, best: ranked[0], hist: historyStats(r) };
     selectedIdx = res.best;
     yours = [r.config.allocStock, r.config.allocBond, r.config.allocInflation];
     basisUserLabel.textContent = `Your ${App.formatDollarsCompact(r.config.annualSpending)}/yr`;
@@ -167,6 +170,56 @@
     drawMap();
     drawScatter();
     section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Each mix's full-history record (no withdrawals), rebalanced on the
+  // rebalancing setting: see Core.seriesStats.
+  function historyStats(r) {
+    const every = r.config.rebalanceSettingMonths;
+    const n = grid.length;
+    const out = {
+      cagr: new Float64Array(n),
+      mdd: new Float64Array(n),
+      mar: new Float64Array(n),
+      sharpe: HURDLES.map(() => new Float64Array(n)),
+      sortino: HURDLES.map(() => new Float64Array(n)),
+      every,
+    };
+    for (let k = 0; k < n; k++) {
+      const [s, b, i] = grid[k];
+      const st = Core.seriesStats(r.data, s / 100, b / 100, i / 100, every, HURDLES);
+      out.cagr[k] = st.cagr;
+      // Float noise makes a drawdown-free mix (pure inflation bonds at a
+      // non-negative real yield) look like a ~1e-16 drop.
+      out.mdd[k] = st.mdd > -1e-9 ? 0 : st.mdd;
+      out.mar[k] = out.mdd[k] < 0 ? st.cagr / -out.mdd[k] : Infinity;
+      HURDLES.forEach((_, h) => {
+        out.sharpe[h][k] = st.sharpe[h];
+        out.sortino[h][k] = st.sortino[h];
+      });
+    }
+    return out;
+  }
+  function hurdleIdx() {
+    return Number(document.querySelector('input[name="opt-hurdle"]:checked').value);
+  }
+  const HIST_NAMES = { cagr: 'Real CAGR', mdd: 'Max drawdown', mar: 'MAR', sharpe: 'Sharpe', sortino: 'Sortino' };
+  const HIST_PHRASE = { cagr: 'real CAGR', mdd: 'max drawdown', mar: 'MAR', sharpe: 'Sharpe ratio', sortino: 'Sortino ratio' };
+  // A history stat for one mix, as a number (fractions for cagr / mdd).
+  function histVal(idx, stat, h = hurdleIdx()) {
+    const H = res.hist;
+    return stat === 'sharpe' || stat === 'sortino' ? H[stat][h][idx] : H[stat][idx];
+  }
+  function fmtHist(stat, v) {
+    if (!Number.isFinite(v)) return v > 0 ? 'no loss' : '—';
+    if (stat === 'cagr') return `${(v * 100).toFixed(2)}%`;
+    if (stat === 'mdd') return v === 0 ? '0%' : `${(v * 100).toFixed(1)}%`;
+    return v.toFixed(2);
+  }
+  const rebalText = (every) => ({ 0: 'never rebalanced', 1: 'rebalanced monthly', 3: 'rebalanced quarterly', 6: 'rebalanced twice a year', 12: 'rebalanced yearly' }[every] || `rebalanced every ${every} months`);
+  function historyLine(idx) {
+    const h = hurdleIdx();
+    return `CAGR ${fmtHist('cagr', histVal(idx, 'cagr'))} · max DD ${fmtHist('mdd', histVal(idx, 'mdd'))} · MAR ${fmtHist('mar', histVal(idx, 'mar'))} · Sharpe ${fmtHist('sharpe', histVal(idx, 'sharpe', h))} · Sortino ${fmtHist('sortino', histVal(idx, 'sortino', h))}`;
   }
 
   const pct = (v, d = 2) => `${(v * 100).toFixed(d)}%`;
@@ -282,6 +335,10 @@
         <thead><tr><th></th><th>At its ${pct(res.swr[idx])}</th><th>At your ${money(config.annualSpending)}</th></tr></thead>
         <tbody>${['median', 'mean', 'p10', 'min', 'max'].map((st) => `<tr class="${metric() === 'end-' + st ? 'current' : ''}"><td>${STAT_NAMES[st]}</td><td>${money(endVal(idx, st, 'swr'))}</td><td>${money(endVal(idx, st, 'user'))}</td></tr>`).join('')}</tbody>
       </table>
+      <div class="opt-sel-sub">Full history, ${App.formatMonthKey(res.keys[0])} – ${App.formatMonthKey(res.keys[res.keys.length - 1])}, no withdrawals, ${rebalText(res.hist.every)}, after inflation:</div>
+      <table class="opt-ends">
+        <tbody>${['cagr', 'mdd', 'mar', 'sharpe', 'sortino'].map((st) => `<tr class="${metric() === 'st-' + st ? 'current' : ''}"><td>${HIST_NAMES[st]}${st === 'sharpe' || st === 'sortino' ? ` <small>(risk-free: inflation${hurdleIdx() ? ' + 1%' : ''})</small>` : ''}</td><td>${fmtHist(st, histVal(idx, st))}</td></tr>`).join('')}</tbody>
+      </table>
       <div class="opt-sel-sub">Worst periods (lowest rate per start year):</div>
       <ol class="opt-worst">${worstYears.map((w) => `<li><span>${periodText(w.c)}</span><span class="num">${pct(w.rate)}</span></li>`).join('')}</ol>
       <button type="button" class="detail-button primary" id="opt-backtest">Backtest this allocation</button>`;
@@ -300,6 +357,7 @@
   }
   metricInputs.forEach((el) => el.addEventListener('change', redrawAll));
   basisInputs.forEach((el) => el.addEventListener('change', redrawAll));
+  hurdleInputs.forEach((el) => el.addEventListener('change', redrawAll));
   zoomToggle.addEventListener('change', () => res && drawMap());
   window.addEventListener('resize', () => {
     if (res && !section.classList.contains('hidden')) {
@@ -321,6 +379,7 @@
     const m = metric();
     if (m === 'swr') return { vals: Float64Array.from(res.swr, (v) => v * 100), fmt: (v, d = 2) => `${v.toFixed(d)}%`, title: ['SWR'], digits: 2 };
     if (m === 'success') return { vals: Float64Array.from(res.survived, (v) => (v / res.numCycles) * 100), fmt: (v, d = 1) => `${v.toFixed(d)}%`, title: ['Success'], digits: 1 };
+    if (m.startsWith('st-')) return histScale(m.slice(3));
     const stat = m.slice(4);
     const basis = endBasis();
     const floor = res.config.initialPortfolio * 0.01;
@@ -331,7 +390,44 @@
       if (v <= floor) floored = true;
       vals[k] = Math.log10(Math.max(v, floor));
     }
-    return { vals, log: true, floor: floored ? Math.log10(floor) : null, fmt: (v) => money(Math.pow(10, v)), title: [STAT_NAMES[stat] === '10th percentile' ? '10th pct' : STAT_NAMES[stat], 'ending $'] };
+    return { vals, log: true, lowClip: floored, fmt: (v) => money(Math.pow(10, v)), title: [STAT_NAMES[stat] === '10th percentile' ? '10th pct' : STAT_NAMES[stat], 'ending $'] };
+  }
+
+  // Full-history stats. CAGR and drawdown are shown in percent. The ratios
+  // blow up near a riskless corner (pure inflation bonds: no drawdown, no
+  // volatility), so they're colored over their 2nd-98th percentile range
+  // and anything beyond shares the end color.
+  function histScale(stat) {
+    const n = grid.length;
+    const raw = new Float64Array(n);
+    for (let k = 0; k < n; k++) raw[k] = histVal(k, stat);
+    const pctStat = stat === 'cagr' || stat === 'mdd';
+    let lo = -Infinity;
+    let hi = Infinity;
+    if (!pctStat) {
+      const finite = Float64Array.from(raw.filter(Number.isFinite)).sort();
+      lo = d3.quantileSorted(finite, 0.02);
+      hi = d3.quantileSorted(finite, 0.98);
+    }
+    let lowClip = false;
+    let highClip = false;
+    const vals = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      let v = raw[k];
+      if (v < lo) {
+        v = lo;
+        lowClip = true;
+      }
+      if (v > hi) {
+        v = hi;
+        highClip = true;
+      }
+      vals[k] = pctStat ? v * 100 : v;
+    }
+    const title = { cagr: ['Real', 'CAGR'], mdd: ['Max', 'drawdown'], mar: ['MAR'], sharpe: ['Sharpe'], sortino: ['Sortino'] }[stat];
+    return pctStat
+      ? { vals, fmt: (v, d = 1) => `${v.toFixed(d)}%`, title, digits: 2 }
+      : { vals, lowClip, highClip, fmt: (v) => v.toFixed(2), title, digits: 2 };
   }
 
   const LUT = d3.range(256).map((k) => {
@@ -368,6 +464,7 @@
     const vals = scale.vals;
     const swrVals = Float64Array.from(res.swr, (v) => v * 100);
     basisRow.classList.toggle('disabled', !metric().startsWith('end-'));
+    hurdleRow.classList.toggle('disabled', !/^st-(sharpe|sortino)$/.test(metric()));
     let hi = -Infinity;
     let lo = Infinity;
     for (const v of vals) {
@@ -595,7 +692,8 @@
       const isEnd = n === 0 || n === arr.length - 1;
       if (!isEnd && (Math.abs(y - yFor(lo)) < 12 || Math.abs(y - yFor(hi)) < 12)) return;
       ctx.fillRect(x + w, y - 0.5, 4, 1);
-      const text = n === 0 && scale.floor !== null && scale.floor !== undefined && Math.abs(v - scale.floor) < 1e-9 ? `≤${label(v, true)}` : label(v, isEnd);
+      const clipped = !zoomToggle.checked && ((n === 0 && scale.lowClip) || (n === arr.length - 1 && scale.highClip));
+      const text = clipped ? `${n === 0 ? '≤' : '≥'}${label(v, true)}` : label(v, isEnd);
       ctx.fillText(text, x + w + 7, y);
     });
     ctx.textAlign = 'center';
@@ -709,6 +807,7 @@
       <div class="tooltip-value">${pct(res.swr[idx])} SWR</div>
       <div class="tooltip-year">${successPct(idx).toFixed(1)}% of periods survive your spending</div>
       ${endTooltipLines(idx)}
+      <div class="tooltip-year">Full history: ${historyLine(idx)}</div>
       <div class="tooltip-year">Worst: ${periodText(res.worst[idx])}</div>
       <div class="tooltip-hint">Click to select</div>`;
     tooltip.classList.remove('hidden');
@@ -764,7 +863,11 @@
     const stat = endStat();
     const basis = endBasis();
     const P = res.config.initialPortfolio;
-    scatterSub.textContent = `${STAT_NAMES[stat]} ending balance across every historical period, ${basisText(basis)}, in today's dollars, against the safe withdrawal rate. Hover to compare, click to select.`;
+    const histStat = metric().startsWith('st-') ? metric().slice(3) : null;
+    document.getElementById('opt-scatter-title').textContent = `Safe withdrawal rate vs ${histStat ? HIST_PHRASE[histStat] : 'ending balance'}`;
+    scatterSub.textContent = histStat
+      ? `The mix's ${HIST_PHRASE[histStat]} over the full history (no withdrawals, ${rebalText(res.hist.every)}${histStat === 'sharpe' || histStat === 'sortino' ? `, risk-free rate: inflation${hurdleIdx() ? ' + 1%' : ''}` : ''}), against the safe withdrawal rate. Hover to compare, click to select.`
+      : `${STAT_NAMES[stat]} ending balance across every historical period, ${basisText(basis)}, in today's dollars, against the safe withdrawal rate. Hover to compare, click to select.`;
 
     const dpr = window.devicePixelRatio || 1;
     const cssW = Math.max(320, scatter.parentElement.clientWidth - 16);
@@ -779,12 +882,25 @@
 
     const floor = P * 0.01;
     const xs = Float64Array.from(res.swr, (v) => v * 100);
-    const ys = new Float64Array(grid.length);
-    for (let k = 0; k < grid.length; k++) ys[k] = Math.max(endVal(k, stat, basis), floor);
+    let ys;
+    let yFmt = money;
+    let clipNote = '';
+    if (histStat) {
+      // Same values and clipping as the map's colors.
+      const hs = histScale(histStat);
+      ys = hs.vals;
+      yFmt = (t) => (histStat === 'cagr' || histStat === 'mdd' ? `${+t.toFixed(1)}%` : `${+t.toFixed(2)}`);
+      if (hs.lowClip || hs.highClip) clipNote = 'Values past the 2nd–98th percentile are drawn at the edge.';
+    } else {
+      ys = new Float64Array(grid.length);
+      for (let k = 0; k < grid.length; k++) ys[k] = Math.max(endVal(k, stat, basis), floor);
+    }
     const x = d3.scaleLinear().domain(d3.extent(xs)).nice().range([m.l, cssW - m.r]);
     const [yMin, yMax] = d3.extent(ys);
-    const y = (yMax / yMin > 4 ? d3.scaleLog() : d3.scaleLinear())
-      .domain(yMax / yMin > 4 ? [yMin, yMax] : [Math.min(0, yMin), yMax * 1.05])
+    const useLog = !histStat && yMax / yMin > 4;
+    const pad = (yMax - yMin) * 0.04 || 1;
+    const y = (useLog ? d3.scaleLog() : d3.scaleLinear())
+      .domain(useLog ? [yMin, yMax] : histStat ? [yMin - pad, yMax + pad] : [Math.min(0, yMin), yMax * 1.05])
       .nice()
       .range([cssH - m.b, m.t]);
 
@@ -812,7 +928,7 @@
       ctx.moveTo(m.l, y(t));
       ctx.lineTo(cssW - m.r, y(t));
       ctx.stroke();
-      ctx.fillText(money(t), m.l - 6, y(t));
+      ctx.fillText(yFmt(t), m.l - 6, y(t));
     });
 
     // Dots, in a deterministic shuffled order so no mix family always
@@ -842,11 +958,12 @@
     ctx.beginPath();
     frontier.forEach((k, n) => (n ? ctx.lineTo(x(xs[k]), y(ys[k])) : ctx.moveTo(x(xs[k]), y(ys[k]))));
     ctx.stroke();
-    if (yMin <= floor) {
+    const note = histStat ? clipNote : yMin <= floor ? `Bottom row: ${money(floor)} or less` : '';
+    if (note) {
       ctx.fillStyle = '#adafb8';
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(`Bottom row: ${money(floor)} or less`, m.l + 6, cssH - m.b - 4);
+      ctx.textBaseline = histStat ? 'top' : 'bottom';
+      ctx.fillText(note, m.l + 6, histStat ? m.t + 4 : cssH - m.b - 4);
     }
 
     sSnapshot = ctx.getImageData(0, 0, scatter.width, scatter.height);
@@ -907,6 +1024,7 @@
       <div class="tooltip-start">${s}% stocks · ${b}% bonds · ${i}% infl-adj</div>
       <div class="tooltip-value">${pct(res.swr[k])} SWR</div>
       ${endTooltipLines(k)}
+      <div class="tooltip-year">Full history: ${historyLine(k)}</div>
       ${sGeom.frontier.has(k) ? '<div class="tooltip-year">On the frontier</div>' : ''}
       <div class="tooltip-hint">Click to select</div>`;
     scatterTip.classList.remove('hidden');
