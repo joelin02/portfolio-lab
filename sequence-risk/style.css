@@ -1229,3 +1229,202 @@
 #view-seq .strip-track {
   fill: rgba(255, 255, 255, 0.05);
 }
+
+/* Run mode: backtest one allocation, or search all of them */
+#view-seq .mode-field {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#view-seq .mode-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+#view-seq .mode-option:has(input:checked) {
+  border-color: var(--accent);
+  background: rgba(138, 180, 248, 0.08);
+}
+#view-seq .mode-option input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+#view-seq .mode-option strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+#view-seq .mode-option small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* Optimizer results */
+#view-seq .results-stats .muted {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+#view-seq .opt-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#view-seq .opt-canvas {
+  display: block;
+}
+#view-seq .opt-note {
+  margin: 8px 8px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+#view-seq .seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+#view-seq .seg label {
+  cursor: pointer;
+}
+#view-seq .seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+#view-seq .seg span {
+  display: block;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+#view-seq .seg input:checked + span {
+  background: rgba(138, 180, 248, 0.16);
+  color: var(--text-primary);
+}
+#view-seq .seg input:focus-visible + span {
+  outline: 1px solid var(--accent);
+}
+#view-seq .opt-side {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+#view-seq .opt-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 14px 16px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+#view-seq .opt-panel-title {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#view-seq .opt-panel-sub {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+#view-seq .opt-sel-kicker {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+#view-seq .opt-sel-alloc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+}
+#view-seq .opt-sel-alloc > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#view-seq .opt-sel-big {
+  margin: 10px 0 6px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+#view-seq .opt-sel-big small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+#view-seq .opt-sel-line {
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+#view-seq .opt-sel-sub {
+  margin-top: 12px;
+  color: var(--text-secondary);
+}
+#view-seq .opt-worst {
+  margin: 6px 0 14px;
+  padding-left: 20px;
+}
+#view-seq .opt-worst li {
+  padding: 2px 0;
+}
+#view-seq .opt-worst li span:first-child {
+  display: inline-block;
+  min-width: 170px;
+}
+#view-seq .opt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .opt-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 4px 4px;
+  border-bottom: 1px solid var(--border);
+}
+#view-seq .opt-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+#view-seq .opt-table .num,
+#view-seq .opt-worst .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .opt-table tbody tr {
+  cursor: pointer;
+}
+#view-seq .opt-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+#view-seq .opt-table tbody tr.selected {
+  background: rgba(138, 180, 248, 0.14);
+}
+@media (max-width: 760px) {
+  #view-seq .opt-side {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  #view-seq .mode-field {
+    grid-template-columns: 1fr;
+  }
+}

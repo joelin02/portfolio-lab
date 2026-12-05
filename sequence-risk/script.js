@@ -295,13 +295,49 @@
   });
 
   [allocStockInput, allocBondInput, allocInflationInput].forEach((input) => {
-    input.addEventListener('input', refreshDerivedState);
+    input.addEventListener('input', () => {
+      // On the optimizer's map these fields only move the "yours" marker,
+      // so a finished map stays put instead of being cleared.
+      if (runMode() === 'optimize' && window.SeqRiskOptimizer && window.SeqRiskOptimizer.hasResults()) {
+        updateAllocTotal();
+        updateRunStatus();
+        window.SeqRiskOptimizer.setYours(currentAlloc());
+        return;
+      }
+      refreshDerivedState();
+    });
   });
+
+  function currentAlloc() {
+    return [Number(allocStockInput.value) || 0, Number(allocBondInput.value) || 0, Number(allocInflationInput.value) || 0];
+  }
   [initialPortfolioInput, yearsInput, spendingInput].forEach((input) => {
     input.addEventListener('input', refreshDerivedState);
   });
   realYieldInput.addEventListener('input', refreshDerivedState);
   rebalanceFreqInput.addEventListener('change', refreshDerivedState);
+
+  // "Backtest my allocation" runs the existing backtest; "Find the best
+  // allocation" hands the same inputs to the optimizer (optimizer-ui.js),
+  // where the allocation fields become the point it's compared against.
+  const modeInputs = document.querySelectorAll('input[name="run-mode"]');
+  const allocLegendEl = document.getElementById('alloc-legend');
+  const optimizeSection = document.getElementById('optimize-section');
+  function runMode() {
+    return document.querySelector('input[name="run-mode"]:checked').value;
+  }
+  function applyMode() {
+    const optimize = runMode() === 'optimize';
+    runButton.textContent = optimize ? 'Find Best Allocation' : 'Run Backtest';
+    allocLegendEl.textContent = optimize
+      ? 'Your allocation (marked on the map for comparison)'
+      : 'Portfolio allocation';
+  }
+  modeInputs.forEach((input) => input.addEventListener('change', () => {
+    applyMode();
+    refreshDerivedState();
+  }));
+  applyMode();
 
   // Recomputes everything that depends on loaded data or form state: the
   // common date range display, the allocation total, and whether the
@@ -316,6 +352,8 @@
     updateAllocTotal();
     updateRunStatus();
     resultsSection.classList.add('hidden'); // stale results no longer match the current inputs
+    optimizeSection.classList.add('hidden');
+    if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.cancel();
   }
 
   // The backtest can only run over dates where all three uploads overlap —
@@ -494,6 +532,20 @@
     }
 
     const years = Number(yearsInput.value);
+    if (runMode() === 'optimize') {
+      resultsSection.classList.add('hidden');
+      window.SeqRiskOptimizer.run(withSynth(timeline, Number(realYieldInput.value)), {
+        initialPortfolio: Number(initialPortfolioInput.value),
+        years,
+        annualSpending: Number(spendingInput.value),
+        realYieldApyPct: Number(realYieldInput.value),
+        allocStock: Number(allocStockInput.value),
+        allocBond: Number(allocBondInput.value),
+        allocInflation: Number(allocInflationInput.value),
+        rebalanceEveryMonths: Number(rebalanceFreqInput.value),
+      });
+      return;
+    }
     const config = {
       initialPortfolio: Number(initialPortfolioInput.value),
       years,
@@ -657,21 +709,7 @@
   // end of the shared monthly timeline. Mirrors FIRECalc's "N possible
   // year periods in the available data" framing.
   function runAllCycles(timeline, config) {
-    const synthReturns = new Array(timeline.stockReturns.length);
-    const realMonthlyGrowth = Math.pow(1 + config.realYieldApyPct / 100, 1 / 12);
-    for (let i = 0; i < synthReturns.length; i++) {
-      synthReturns[i] = timeline.inflGrowth[i] * realMonthlyGrowth - 1;
-    }
-    // The synthetic bond has no uploaded price of its own, so give it one
-    // for the detail table: start it level with the inflation index and
-    // compound its monthly returns from there.
-    const synthPrices = new Array(timeline.keys.length);
-    synthPrices[0] = timeline.inflPrices[0];
-    for (let i = 0; i < synthReturns.length; i++) {
-      synthPrices[i + 1] = synthPrices[i] * (1 + synthReturns[i]);
-    }
-    const fullTimeline = { ...timeline, synthReturns, synthPrices };
-
+    const fullTimeline = withSynth(timeline, config.realYieldApyPct);
     const cycleMonths = config.years * 12;
     const monthlyPoints = timeline.keys.length;
     const numCycles = monthlyPoints - cycleMonths;
@@ -691,6 +729,26 @@
     }
 
     return { cycles, cycleMonths, numCycles, timeline: fullTimeline };
+  }
+
+  // Adds the synthetic inflation-adjusted bond to a timeline: inflation
+  // compounded at the real-yield APY. Shared by the backtest and the
+  // optimizer so both use the identical series.
+  function withSynth(timeline, realYieldApyPct) {
+    const synthReturns = new Array(timeline.stockReturns.length);
+    const realMonthlyGrowth = Math.pow(1 + realYieldApyPct / 100, 1 / 12);
+    for (let i = 0; i < synthReturns.length; i++) {
+      synthReturns[i] = timeline.inflGrowth[i] * realMonthlyGrowth - 1;
+    }
+    // The synthetic bond has no uploaded price of its own, so give it one
+    // for the detail table: start it level with the inflation index and
+    // compound its monthly returns from there.
+    const synthPrices = new Array(timeline.keys.length);
+    synthPrices[0] = timeline.inflPrices[0];
+    for (let i = 0; i < synthReturns.length; i++) {
+      synthPrices[i + 1] = synthPrices[i] * (1 + synthReturns[i]);
+    }
+    return { ...timeline, synthReturns, synthPrices };
   }
 
   function renderResults(run, config) {
@@ -1420,4 +1478,33 @@
   // and nothing's loaded yet, so this just shows the correct starting
   // total and the "load data" prompt.
   refreshDerivedState();
+
+  // What optimizer-ui.js needs from this page: shared formatters and a way
+  // to backtest one allocation it found.
+  window.SeqRiskApp = {
+    formatMonthKey,
+    formatDollars,
+    showStatus(text, kind) {
+      runStatusEl.textContent = text;
+      runStatusEl.classList.toggle('error', kind === 'error');
+      runStatusEl.classList.toggle('ready', kind === 'ready');
+    },
+    setRunning(running) {
+      runButton.disabled = running || !!readinessBlocker();
+    },
+    backtestAllocation(s, b, i) {
+      allocStockInput.value = s;
+      allocBondInput.value = b;
+      allocInflationInput.value = i;
+      document.querySelector('input[name="run-mode"][value="backtest"]').checked = true;
+      applyMode();
+      // Not refreshDerivedState(): the map stays up above, still valid for
+      // every input except which allocation is "yours".
+      updateAllocTotal();
+      updateRunStatus();
+      if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.setYours([s, b, i]);
+      runButton.click();
+      resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+  };
 })();

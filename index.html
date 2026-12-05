@@ -208,8 +208,19 @@
               </div>
             </div>
 
+            <div class="mode-field field-wide" role="radiogroup" aria-label="What to run">
+              <label class="mode-option">
+                <input type="radio" name="run-mode" value="backtest" checked>
+                <span><strong>Backtest my allocation</strong><small>Run every historical period for the allocation below.</small></span>
+              </label>
+              <label class="mode-option">
+                <input type="radio" name="run-mode" value="optimize">
+                <span><strong>Find the best allocation</strong><small>Test every stock / bond / inflation-adjusted bond split in 1% steps and map the safe withdrawal rate of each.</small></span>
+              </label>
+            </div>
+
             <fieldset class="allocation">
-              <legend>Portfolio allocation</legend>
+              <legend id="alloc-legend">Portfolio allocation</legend>
 
               <div class="alloc-field">
                 <span class="data-swatch data-stock"></span>
@@ -311,12 +322,45 @@
             <div class="returns-tooltip hidden" id="returns-tooltip"></div>
           </div>
         </section>
+
+        <section class="results-section optimize-section hidden" id="optimize-section">
+          <h2 class="section-title">3. Best allocation</h2>
+          <div class="results-stats" id="opt-stats"></div>
+          <div class="opt-layout">
+            <div class="results-canvas-card opt-map-card">
+              <div class="chart-controls">
+                <div class="seg" role="radiogroup" aria-label="Color the map by">
+                  <label><input type="radio" name="opt-metric" value="swr" checked><span>Safe withdrawal rate</span></label>
+                  <label><input type="radio" name="opt-metric" value="success"><span>Success at your spending</span></label>
+                </div>
+                <label class="toggle">
+                  <input type="checkbox" id="opt-zoom">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  <span class="toggle-text">Stretch colors over the top range</span>
+                </label>
+              </div>
+              <canvas id="opt-canvas" class="opt-canvas"></canvas>
+              <div class="chart-tooltip hidden" id="opt-tooltip"></div>
+              <p class="opt-note">Each point is one allocation. The three weights always add to 100%, so every possible mix lies on this triangle. It's the one slice of a stocks × bonds × inflation-bonds cube where the total is 100%. Corners are 100% of one asset; moving toward a corner adds more of it. Lines join allocations with the same value. ★ marks the best allocation, ○ yours. Hover for numbers, click to select.</p>
+            </div>
+            <div class="opt-side">
+              <div class="opt-panel" id="opt-selected"></div>
+              <div class="opt-panel">
+                <h3 class="opt-panel-title">Top allocations</h3>
+                <p class="opt-panel-sub">Ranked by safe withdrawal rate, then by success at your spending.</p>
+                <table class="opt-table" id="opt-top"></table>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="sequence-risk/optimizer-core.js"></script>
   <script src="chart/script.js"></script>
   <script src="sequence-risk/script.js"></script>
+  <script src="sequence-risk/optimizer-ui.js"></script>
   <script src="tabs.js"></script>
 </body>
 </html>
