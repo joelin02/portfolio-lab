@@ -106,6 +106,8 @@
         <tr><td>Real yield on inflation-adjusted bonds</td><td>The yearly return above inflation for the third asset (see below). It can be zero or negative.</td></tr>
         <tr><td>Portfolio allocation</td><td>The split between stocks, bonds, and inflation-adjusted bonds. It must total 100%.</td></tr>
         <tr><td>Rebalancing</td><td>How often the portfolio is reset to that split. With "No Rebalancing" the split drifts as the assets grow at different rates.</td></tr>
+        <tr><td>Spending rule</td><td>Which assets each withdrawal comes from: all of them in proportion to their share (the only rule that allows rebalancing), inflation-adjusted bonds first, bonds first, or both bonds equally. In the bonds-first rules, stocks are sold only once the bonds run out.</td></tr>
+        <tr><td>Additional retirement income</td><td>Social Security, a pension or an annuity: a yearly amount that starts a set number of years into retirement, either raised with inflation (entered in today's dollars) or fixed. It pays spending first; only the rest comes out of the portfolio, and any surplus is added to it.</td></tr>
       </table>
     </div>
     <h3>The inflation-adjusted bond</h3>
@@ -131,7 +133,7 @@
       <div class="step-flow">
         <div class="step"><span class="step-num">Step 1</span><b>Grow</b><span>Each asset's balance changes by that asset's own return for the month.</span></div>
         <div class="step"><span class="step-num">Step 2</span><b>Inflate spending</b><span>The monthly withdrawal rises by that month's inflation.</span></div>
-        <div class="step"><span class="step-num">Step 3</span><b>Withdraw</b><span>Spending is taken from each asset in proportion to its share.</span></div>
+        <div class="step"><span class="step-num">Step 3</span><b>Withdraw</b><span>Spending, less any additional retirement income, is taken under your spending rule: from every asset in proportion to its share, or from the bonds first.</span></div>
         <div class="step"><span class="step-num">Step 4</span><b>Rebalance</b><span>If this is a rebalancing month, reset to the target split.</span></div>
       </div>
       <div class="figure-caption">

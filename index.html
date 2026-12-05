@@ -251,7 +251,49 @@
                   <option value="12" selected>Annually</option>
                   <option value="0">No Rebalancing (Buy &amp; Hold)</option>
                 </select>
+                <span class="rebalance-note hidden" id="rebalance-note">Off: the spending rule below takes from bonds first, so the mix drifts.</span>
               </div>
+            </fieldset>
+
+            <fieldset class="option-group">
+              <legend>Spending rule: which assets each withdrawal comes from</legend>
+              <div class="rule-field" role="radiogroup" aria-label="Spending rule">
+                <label class="mode-option">
+                  <input type="radio" name="withdrawal-rule" value="prorata" checked>
+                  <span><strong>All assets equally</strong><small>In proportion to each asset's share. Rebalancing allowed.</small></span>
+                </label>
+                <label class="mode-option">
+                  <input type="radio" name="withdrawal-rule" value="infl-first">
+                  <span><strong>Inflation-adjusted bonds first</strong><small>Then bonds, then stocks. No rebalancing.</small></span>
+                </label>
+                <label class="mode-option">
+                  <input type="radio" name="withdrawal-rule" value="bond-first">
+                  <span><strong>Bonds first</strong><small>Then inflation-adjusted bonds, then stocks. No rebalancing.</small></span>
+                </label>
+                <label class="mode-option">
+                  <input type="radio" name="withdrawal-rule" value="bonds-even">
+                  <span><strong>Both bonds equally</strong><small>Half from each; when one runs out the other covers it, then stocks. No rebalancing.</small></span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="option-group income-group">
+              <legend>Additional retirement income (Social Security, pension, annuity)</legend>
+              <div class="field">
+                <label for="income-amount">Amount per year (leave blank for none)</label>
+                <div class="field-input prefix-dollar">
+                  <input type="number" id="income-amount" min="0" step="1000" placeholder="30,000">
+                </div>
+              </div>
+              <div class="field">
+                <label for="income-start">Starts after this many years of retirement</label>
+                <input type="number" id="income-start" min="0" step="1" value="0">
+              </div>
+              <label class="check-field">
+                <input type="checkbox" id="income-adjusted" checked>
+                <span><strong>Raise with inflation</strong><small>On: the amount is in today's dollars and rises with inflation from the first month of retirement, as Social Security does. Off: the same fixed dollar amount every year, like most pensions.</small></span>
+              </label>
+              <p class="option-note">Income pays your spending first; only the rest comes out of the portfolio. In a year when income is more than your spending, the extra is added to the portfolio.</p>
             </fieldset>
 
             <div class="run-row">

@@ -1428,3 +1428,66 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Spending rule and additional income */
+#view-seq .option-group {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  margin: 0;
+}
+#view-seq .option-group legend {
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 0 4px;
+}
+#view-seq .rule-field {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+#view-seq .income-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  align-items: end;
+}
+#view-seq .check-field {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+#view-seq .check-field input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+#view-seq .check-field strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+#view-seq .check-field small,
+#view-seq .option-note,
+#view-seq .rebalance-note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+#view-seq .option-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#view-seq .rebalance-field select:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 600px) {
+  #view-seq .rule-field,
+  #view-seq .income-group {
+    grid-template-columns: 1fr;
+  }
+}

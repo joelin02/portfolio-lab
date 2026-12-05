@@ -1,30 +1,128 @@
 // Shared by the page (sequence-risk/script.js) and the optimizer worker
 // (sequence-risk/optimizer-worker.js), so both compute the same numbers.
 //
-// The key fact: under this app's withdrawal rule (spending is taken
-// pro-rata from every bucket, so it never changes the weights) the
-// portfolio's month-by-month growth factors don't depend on how much you
-// spend. Write G_j for the portfolio's cumulative growth up to month j and
-// s_j for that month's inflation-adjusted withdrawal. Then the balance is
+// Everything here works in units of the starting portfolio (P = 1), so a
+// spending rate S is annual spending / P and income is annual income / P.
 //
-//   T_m = G_m * (P - sum_{j<=m} s_j / G_j)
+// Two spending rules:
 //
-// and the sum only grows, so the cycle survives exactly when the full sum
-// stays below P. With s_j = (S / 12) * I_j (I_j = inflation since the
-// start), the largest annual spending S the cycle survives is
+// - 'prorata': spending is taken from every bucket in proportion to its
+//   size (and an income surplus is added the same way), so it never moves
+//   the weights. The portfolio's month-by-month growth factors then don't
+//   depend on how much you spend. With G_j the portfolio's cumulative
+//   growth to month j, I_j inflation since the start, s_j = (S/12) I_j the
+//   withdrawal and n_j the income that month, the balance after month m's
+//   withdrawal is
 //
-//   S_max / P = 12 / sum_j (I_j / G_j)
+//     T_m = G_m * (1 - sum_{j<=m} (s_j - n_j) / G_j)
 //
-// One pass per cycle gives the exact break-even withdrawal rate, with no
-// trial-and-error search. It matches simulateCycle() in script.js step for
-// step: withdraw at month 0, then each month grow, inflate spending,
-// withdraw, and rebalance after month m when (m + 1) % rebalanceEvery is 0.
+//   so the cycle survives exactly when, for every m,
+//
+//     S < (12 + 12 * sum_{j<=m} n_j / G_j) / sum_{j<=m} I_j / G_j
+//
+//   One pass gives the exact break-even rate as the minimum of that bound.
+//   With no income it's smallest at the last month (12 / sum I_j / G_j).
+//
+// - 'infl-first', 'bond-first', 'bonds-even': spending comes out of the
+//   bond buckets first (in that order, or half from each), then stocks.
+//   Rebalancing is off for these. Withdrawals now change the weights, so
+//   there's no closed form; the break-even rate is found by bisection on
+//   a direct simulation.
+//
+// Month recipe (matches simulateCycle() in script.js): withdraw at month 0,
+// then each month grow, inflate spending, withdraw spending minus income,
+// and (pro-rata only) rebalance after month m when (m + 1) % every is 0.
 (function (root) {
-  // f*: per-month growth factors (1 + return) on the shared timeline.
-  // Returns the break-even initial withdrawal rate (annual spending /
-  // starting portfolio, as a fraction) for the cycle starting at `start`.
-  function cycleBreakEvenRate(fs, fb, fi, fI, start, months, ws, wb, wi, rebalanceEvery) {
-    let sum = 1; // month 0: s_0 / G_0 = 1 (in units of S/12)
+  const RULES = ['prorata', 'infl-first', 'bond-first', 'bonds-even'];
+
+  // Takes `need` out of buckets b = [stock, bond, inflBond] in place.
+  // A negative need is an income surplus and is added pro-rata. Under the
+  // bonds-first rules, stocks absorb whatever the bonds can't cover, so a
+  // depleted portfolio goes negative in stocks (and the total stays right).
+  function withdraw(b, need, rule) {
+    if (rule === 'prorata' || need <= 0) {
+      const total = b[0] + b[1] + b[2];
+      if (total === 0) {
+        b[0] -= need / 3;
+        b[1] -= need / 3;
+        b[2] -= need / 3;
+      } else {
+        b[0] -= (need * b[0]) / total;
+        b[1] -= (need * b[1]) / total;
+        b[2] -= (need * b[2]) / total;
+      }
+      return;
+    }
+    let rest;
+    if (rule === 'infl-first') {
+      rest = take(b, 1, take(b, 2, need));
+    } else if (rule === 'bond-first') {
+      rest = take(b, 2, take(b, 1, need));
+    } else {
+      // bonds-even: half from each bond bucket; if one runs short, the
+      // other covers the difference.
+      rest = take(b, 1, need / 2) + take(b, 2, need / 2);
+      rest = take(b, 2, take(b, 1, rest));
+    }
+    b[0] -= rest;
+  }
+
+  // Takes up to `amount` from bucket k (never below 0); returns the rest.
+  function take(b, k, amount) {
+    const x = Math.min(amount, Math.max(b[k], 0));
+    b[k] -= x;
+    return amount - x;
+  }
+
+  // Income in month m (0 = first month of retirement), in units of P per
+  // month, given the inflation index since the start. `inc` is
+  // { rate (annual income / P), startMonth, adjusted } or null.
+  function incomeAt(inc, m, infl) {
+    if (!inc || m < inc.startMonth) return 0;
+    return (inc.rate / 12) * (inc.adjusted ? infl : 1);
+  }
+
+  // d holds the shared timeline: f* are per-month growth factors (1 +
+  // return), plus months, rule, rebalanceEvery and inc. Returns true if the
+  // cycle starting at `start` never hits $0 at spending rate S.
+  const scratch = new Float64Array(3);
+  function survives(d, start, S, ws, wb, wi) {
+    const { fs, fb, fi, fI, months, rule, inc } = d;
+    const every = rule === 'prorata' ? d.rebalanceEvery : 0;
+    const b = scratch;
+    b[0] = ws;
+    b[1] = wb;
+    b[2] = wi;
+    let infl = 1;
+    for (let m = 0; m < months; m++) {
+      if (m > 0) {
+        const t = start + m - 1;
+        b[0] *= fs[t];
+        b[1] *= fb[t];
+        b[2] *= fi[t];
+        infl *= fI[t];
+      }
+      withdraw(b, (S / 12) * infl - incomeAt(inc, m, infl), rule);
+      const total = b[0] + b[1] + b[2];
+      if (total <= 0) return false;
+      if (every && (m + 1) % every === 0) {
+        b[0] = total * ws;
+        b[1] = total * wb;
+        b[2] = total * wi;
+      }
+    }
+    return true;
+  }
+
+  // Closed-form break-even rate for the pro-rata rule (see the top).
+  function proRataBreakEven(d, start, ws, wb, wi) {
+    const { fs, fb, fi, fI, months, rebalanceEvery, inc } = d;
+    const R = inc ? inc.rate : 0;
+    const incStart = inc ? inc.startMonth : Infinity;
+    const adjusted = inc ? inc.adjusted : false;
+    let A = 1; // sum I_j / G_j, month 0 included
+    let B = incStart <= 0 ? 1 : 0; // sum of income factors / G_j
+    let min = (12 + R * B) / A;
     let gBlock = 1; // cumulative growth at the last rebalance
     let bs = ws;
     let bb = wb;
@@ -37,7 +135,10 @@
       bi *= fi[t];
       infl *= fI[t];
       const g = gBlock * (bs + bb + bi);
-      sum += infl / g;
+      A += infl / g;
+      if (m >= incStart) B += (adjusted ? infl : 1) / g;
+      const v = (12 + R * B) / A;
+      if (v < min) min = v;
       if (rebalanceEvery && (m + 1) % rebalanceEvery === 0) {
         gBlock = g;
         bs = ws;
@@ -45,7 +146,16 @@
         bi = wi;
       }
     }
-    return 12 / sum;
+    return min;
+  }
+
+  const TOL = 1e-6; // bisection tolerance on the rate (0.0001 points)
+
+  // Break-even initial withdrawal rate (annual spending / starting
+  // portfolio) for the cycle starting at `start`.
+  function cycleBreakEvenRate(d, start, ws, wb, wi) {
+    if (d.rule === 'prorata') return proRataBreakEven(d, start, ws, wb, wi);
+    return bisectCycle(d, start, ws, wb, wi, 0.04, TOL);
   }
 
   // Every allocation on a `step`-percent grid whose three weights sum to
@@ -61,38 +171,121 @@
     return out;
   }
 
+  // Break-even rate for one cycle by bisection, bracketing outward from
+  // `guess` (that cycle's rate at the neighbouring allocation).
+  function bisectCycle(d, c, ws, wb, wi, guess, tol) {
+    let step = 0.002;
+    let lo;
+    let hi;
+    const g = guess > 0 ? guess : 0.04;
+    if (survives(d, c, g, ws, wb, wi)) {
+      lo = g;
+      hi = g + step;
+      while (survives(d, c, hi, ws, wb, wi)) {
+        lo = hi;
+        step *= 2;
+        hi = lo + step;
+        if (hi > 1e4) return hi; // income covers any spending
+      }
+    } else {
+      hi = g;
+      lo = Math.max(0, g - step);
+      while (lo > 0 && !survives(d, c, lo, ws, wb, wi)) {
+        hi = lo;
+        step *= 2;
+        lo = Math.max(0, hi - step);
+      }
+    }
+    while (hi - lo > tol) {
+      const mid = (lo + hi) / 2;
+      if (survives(d, c, mid, ws, wb, wi)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  // Bonds-first rules: the largest rate every cycle survives. Only the few
+  // cycles that came close to failing at the neighbouring allocation get an
+  // exact break-even (st.rates: cycle -> last rate); one pass over every
+  // cycle at the lowest of those confirms nothing else fails first, and any
+  // cycle that does joins the candidates. `st` carries over between
+  // allocations. Returns { rate, worst }, within TOL of the exact answer.
+  function orderSwr(d, numCycles, ws, wb, wi, st) {
+    if (!st.rates) {
+      st.rates = new Map();
+      for (let c = 0; c < numCycles; c++) st.rates.set(c, bisectCycle(d, c, ws, wb, wi, 0.04, 1e-4));
+    }
+    const rates = new Map();
+    for (const [c, guess] of st.rates) rates.set(c, bisectCycle(d, c, ws, wb, wi, guess, TOL));
+    for (;;) {
+      let min = Infinity;
+      let worst = 0;
+      for (const [c, r] of rates) {
+        if (r < min) {
+          min = r;
+          worst = c;
+        }
+      }
+      let failed = -1;
+      for (let c = 0; c < numCycles; c++) {
+        if (!rates.has(c) && !survives(d, c, min, ws, wb, wi)) {
+          failed = c;
+          break;
+        }
+      }
+      if (failed < 0) {
+        // Keep the cycles near the minimum as next allocation's candidates.
+        const sorted = [...rates].sort((x, y) => x[1] - y[1]);
+        const keep = sorted.filter(([, r], n) => n < 12 || (n < 48 && r <= min * 1.08));
+        st.rates = new Map(keep);
+        return { rate: min, worst };
+      }
+      rates.set(failed, bisectCycle(d, failed, ws, wb, wi, min, TOL));
+    }
+  }
+
   // Scores allocations [from, to) of `grid`: the safe withdrawal rate (the
   // lowest break-even rate over every historical cycle), which cycle set
   // it, and how many cycles survive at `userRate`.
-  function scoreAllocations(data, grid, from, to, onProgress) {
-    const { fs, fb, fi, fI, numCycles, months, rebalanceEvery, userRate } = data;
+  function scoreAllocations(d, grid, from, to, onProgress) {
+    const { numCycles, userRate } = d;
     const count = to - from;
     const swr = new Float64Array(count);
     const worst = new Int32Array(count);
     const survived = new Int32Array(count);
+    const st = {}; // orderSwr's candidate cycles, carried between allocations
     for (let k = 0; k < count; k++) {
       const [s, b, i] = grid[from + k];
       const ws = s / 100;
       const wb = b / 100;
       const wi = i / 100;
-      let min = Infinity;
-      let minIdx = 0;
       let ok = 0;
-      for (let c = 0; c < numCycles; c++) {
-        const r = cycleBreakEvenRate(fs, fb, fi, fI, c, months, ws, wb, wi, rebalanceEvery);
-        if (r < min) {
-          min = r;
-          minIdx = c;
+      if (d.rule === 'prorata') {
+        let min = Infinity;
+        let minIdx = 0;
+        for (let c = 0; c < numCycles; c++) {
+          const r = proRataBreakEven(d, c, ws, wb, wi);
+          if (r < min) {
+            min = r;
+            minIdx = c;
+          }
+          if (r > userRate) ok++;
         }
-        if (r > userRate) ok++;
+        swr[k] = min;
+        worst[k] = minIdx;
+      } else {
+        const r = orderSwr(d, numCycles, ws, wb, wi, st);
+        swr[k] = r.rate;
+        worst[k] = r.worst;
+        // Below the safe rate every cycle survives, so only count above it.
+        if (userRate < r.rate) ok = numCycles;
+        else for (let c = 0; c < numCycles; c++) if (survives(d, c, userRate, ws, wb, wi)) ok++;
       }
-      swr[k] = min;
-      worst[k] = minIdx;
       survived[k] = ok;
       if (onProgress && (k & 15) === 15) onProgress(k + 1);
     }
     return { swr, worst, survived };
   }
 
-  root.OptimizerCore = { cycleBreakEvenRate, allocationGrid, scoreAllocations };
+  root.OptimizerCore = { RULES, withdraw, incomeAt, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
 })(globalThis);

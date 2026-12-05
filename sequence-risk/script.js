@@ -56,6 +56,10 @@
   const allocInflationInput = document.getElementById('alloc-inflation');
   const allocTotalEl = document.getElementById('alloc-total');
   const rebalanceFreqInput = document.getElementById('rebalance-freq');
+  const rebalanceNoteEl = document.getElementById('rebalance-note');
+  const incomeAmountInput = document.getElementById('income-amount');
+  const incomeStartInput = document.getElementById('income-start');
+  const incomeAdjustedInput = document.getElementById('income-adjusted');
   const runButton = document.getElementById('run-backtest');
   const runStatusEl = document.getElementById('run-status');
   const resultsSection = document.getElementById('results-section');
@@ -316,6 +320,25 @@
   });
   realYieldInput.addEventListener('input', refreshDerivedState);
   rebalanceFreqInput.addEventListener('change', refreshDerivedState);
+  [incomeAmountInput, incomeStartInput].forEach((input) => input.addEventListener('input', refreshDerivedState));
+  incomeAdjustedInput.addEventListener('change', refreshDerivedState);
+
+  // Spending rule: pro-rata across every asset (rebalancing allowed), or
+  // from the bonds first (rebalancing off, so the mix drifts).
+  const ruleInputs = document.querySelectorAll('input[name="withdrawal-rule"]');
+  function withdrawalRule() {
+    return document.querySelector('input[name="withdrawal-rule"]:checked').value;
+  }
+  function applyRule() {
+    const proRata = withdrawalRule() === 'prorata';
+    rebalanceFreqInput.disabled = !proRata;
+    rebalanceNoteEl.classList.toggle('hidden', proRata);
+  }
+  ruleInputs.forEach((input) => input.addEventListener('change', () => {
+    applyRule();
+    refreshDerivedState();
+  }));
+  applyRule();
 
   // "Backtest my allocation" runs the existing backtest; "Find the best
   // allocation" hands the same inputs to the optimizer (optimizer-ui.js),
@@ -439,6 +462,13 @@
       return 'Enter a real yield for inflation-adjusted bonds (0 is fine).';
     }
 
+    const incomeAmount = incomeAmountInput.value;
+    if (incomeAmount !== '' && !(Number(incomeAmount) >= 0)) return 'Additional income must be $0 or more.';
+    if (Number(incomeAmount) > 0) {
+      const start = incomeStartInput.value;
+      if (start === '' || !(Number(start) >= 0)) return 'Enter how many years into retirement the additional income starts (0 = right away).';
+    }
+
     const allocStock = Number(allocStockInput.value);
     const allocBond = Number(allocBondInput.value);
     const allocInflation = Number(allocInflationInput.value);
@@ -531,31 +561,12 @@
       return;
     }
 
-    const years = Number(yearsInput.value);
+    const config = readConfig();
     if (runMode() === 'optimize') {
       resultsSection.classList.add('hidden');
-      window.SeqRiskOptimizer.run(withSynth(timeline, Number(realYieldInput.value)), {
-        initialPortfolio: Number(initialPortfolioInput.value),
-        years,
-        annualSpending: Number(spendingInput.value),
-        realYieldApyPct: Number(realYieldInput.value),
-        allocStock: Number(allocStockInput.value),
-        allocBond: Number(allocBondInput.value),
-        allocInflation: Number(allocInflationInput.value),
-        rebalanceEveryMonths: Number(rebalanceFreqInput.value),
-      });
+      window.SeqRiskOptimizer.run(withSynth(timeline, config.realYieldApyPct), config);
       return;
     }
-    const config = {
-      initialPortfolio: Number(initialPortfolioInput.value),
-      years,
-      annualSpending: Number(spendingInput.value),
-      realYieldApyPct: Number(realYieldInput.value),
-      allocStock: Number(allocStockInput.value),
-      allocBond: Number(allocBondInput.value),
-      allocInflation: Number(allocInflationInput.value),
-      rebalanceEveryMonths: Number(rebalanceFreqInput.value), // 0 = never
-    };
 
     const run = runAllCycles(timeline, config);
     if (run.error) {
@@ -568,6 +579,33 @@
 
     renderResults(run, config);
   });
+
+  // Everything the backtest and the optimizer need from the form.
+  // Rebalancing only applies to the pro-rata rule; the bonds-first rules
+  // let the mix drift by design. income is null when none is entered.
+  function readConfig() {
+    const rule = withdrawalRule();
+    const incomeAnnual = Number(incomeAmountInput.value) || 0;
+    return {
+      initialPortfolio: Number(initialPortfolioInput.value),
+      years: Number(yearsInput.value),
+      annualSpending: Number(spendingInput.value),
+      realYieldApyPct: Number(realYieldInput.value),
+      allocStock: Number(allocStockInput.value),
+      allocBond: Number(allocBondInput.value),
+      allocInflation: Number(allocInflationInput.value),
+      withdrawalRule: rule,
+      rebalanceEveryMonths: rule === 'prorata' ? Number(rebalanceFreqInput.value) : 0, // 0 = never
+      income: incomeAnnual > 0
+        ? {
+          annual: incomeAnnual,
+          startYears: Number(incomeStartInput.value) || 0,
+          startMonth: Math.round((Number(incomeStartInput.value) || 0) * 12),
+          inflationAdjusted: incomeAdjustedInput.checked,
+        }
+        : null,
+    };
+  }
 
   // Reduces each series to one price per calendar month (the last data
   // point seen in that month, so daily/weekly data downsamples cleanly),
@@ -627,24 +665,32 @@
   // following the month-by-month recipe: withdraw first (month 0, no
   // growth yet — the lump sum you're retiring with), then every month
   // after that: grow each bucket by its own asset's return, inflate the
-  // spending amount, withdraw it pro-rata across the buckets (so the
-  // withdrawal itself doesn't distort the post-growth weights), and
-  // rebalance back to the target split if this month lands on the chosen
-  // interval. Keeps computing through $0 (buckets can go negative) so a
-  // failed cycle's full trajectory — and how deep it went — still shows.
-  // Pass a `rows` array to also get one record per month of everything
-  // that went into that month's number (see buildCycleRows).
+  // spending amount, take out spending minus any retirement income under
+  // the chosen spending rule (OptimizerCore.withdraw: pro-rata, or bonds
+  // first), and — for the pro-rata rule only — rebalance back to the
+  // target split if this month lands on the chosen interval. Keeps
+  // computing through $0 (buckets can go negative) so a failed cycle's
+  // full trajectory — and how deep it went — still shows. Pass a `rows`
+  // array to also get one record per month of everything that went into
+  // that month's number (see buildCycleRows).
   function simulateCycle(startIdx, cycleMonths, timeline, config, rows) {
     const { stockReturns, bondReturns, synthReturns, inflGrowth } = timeline;
+    const Core = window.OptimizerCore;
     const trajectory = new Array(cycleMonths + 1);
     trajectory[0] = config.initialPortfolio;
+    const rule = config.withdrawalRule;
+    const rebalanceEvery = rule === 'prorata' ? config.rebalanceEveryMonths : 0;
+    const inc = config.income
+      ? { rate: config.income.annual, startMonth: config.income.startMonth, adjusted: config.income.inflationAdjusted }
+      : null;
 
     let spending = config.annualSpending / 12;
-    let bucket = {
-      stock: (config.initialPortfolio * config.allocStock) / 100,
-      bond: (config.initialPortfolio * config.allocBond) / 100,
-      infl: (config.initialPortfolio * config.allocInflation) / 100,
-    };
+    let infl = 1;
+    const b = [
+      (config.initialPortfolio * config.allocStock) / 100,
+      (config.initialPortfolio * config.allocBond) / 100,
+      (config.initialPortfolio * config.allocInflation) / 100,
+    ];
 
     let failed = false;
     let failedAtMonth = null;
@@ -652,21 +698,17 @@
     for (let m = 0; m < cycleMonths; m++) {
       if (m > 0) {
         const si = startIdx + m - 1;
-        bucket.stock *= 1 + stockReturns[si];
-        bucket.bond *= 1 + bondReturns[si];
-        bucket.infl *= 1 + synthReturns[si];
+        b[0] *= 1 + stockReturns[si];
+        b[1] *= 1 + bondReturns[si];
+        b[2] *= 1 + synthReturns[si];
         spending *= inflGrowth[si];
+        infl *= inflGrowth[si];
       }
 
-      const total = bucket.stock + bucket.bond + bucket.infl;
-      const fracStock = total === 0 ? 1 / 3 : bucket.stock / total;
-      const fracBond = total === 0 ? 1 / 3 : bucket.bond / total;
-      const fracInfl = total === 0 ? 1 / 3 : bucket.infl / total;
-      bucket.stock -= spending * fracStock;
-      bucket.bond -= spending * fracBond;
-      bucket.infl -= spending * fracInfl;
+      const income = Core.incomeAt(inc, m, infl);
+      Core.withdraw(b, spending - income, rule);
 
-      const totalAfterWithdrawal = bucket.stock + bucket.bond + bucket.infl;
+      const totalAfterWithdrawal = b[0] + b[1] + b[2];
       trajectory[m + 1] = totalAfterWithdrawal;
       if (totalAfterWithdrawal <= 0 && !failed) {
         failed = true;
@@ -674,10 +716,10 @@
       }
 
       let rebalanced = false;
-      if (config.rebalanceEveryMonths && (m + 1) % config.rebalanceEveryMonths === 0) {
-        bucket.stock = (totalAfterWithdrawal * config.allocStock) / 100;
-        bucket.bond = (totalAfterWithdrawal * config.allocBond) / 100;
-        bucket.infl = (totalAfterWithdrawal * config.allocInflation) / 100;
+      if (rebalanceEvery && (m + 1) % rebalanceEvery === 0) {
+        b[0] = (totalAfterWithdrawal * config.allocStock) / 100;
+        b[1] = (totalAfterWithdrawal * config.allocBond) / 100;
+        b[2] = (totalAfterWithdrawal * config.allocInflation) / 100;
         rebalanced = true;
       }
 
@@ -691,9 +733,10 @@
           synthPrice: timeline.synthPrices[ti],
           inflPrice: timeline.inflPrices[ti],
           spending,
-          stockBalance: bucket.stock,
-          bondBalance: bucket.bond,
-          synthBalance: bucket.infl,
+          income,
+          stockBalance: b[0],
+          bondBalance: b[1],
+          synthBalance: b[2],
           total: totalAfterWithdrawal,
           rebalanced,
         });
@@ -762,6 +805,7 @@
 
     resultsStatsEl.innerHTML = `
       <div class="headline">This backtest found ${numCycles} possible ${config.years}-year period${numCycles === 1 ? '' : 's'} in the available data, starting with a portfolio of ${formatDollars(config.initialPortfolio)} and spending ${formatDollars(config.annualSpending)}/year thereafter (adjusted for inflation).</div>
+      <div>${describeSpendingSetup(config)}</div>
       <div>The lowest and highest portfolio balance at the end of your retirement was ${formatDollars(min)} to ${formatDollars(max)}, with an average at the end of ${formatDollars(avg)}.</div>
       <div>Failure means the portfolio was depleted (hit $0 or below) at any point before the end of the ${config.years} years. ${numFailed} of ${numCycles} cycles failed, for a success rate of
         <span class="success-rate ${successRate >= 80 ? 'good' : successRate < 50 ? 'bad' : ''}">${successRate.toFixed(1)}%</span>.
@@ -788,6 +832,22 @@
     drawResultsChart(cycles, config.years);
     selectedReturnBin = null; // a new run means new bins
     drawReturnHistograms(run.timeline);
+  }
+
+  // One sentence on the spending rule and any extra income, shared with
+  // the optimizer's summary.
+  function describeSpendingSetup(config) {
+    const ruleText = {
+      prorata: `Spending was taken from all three assets in proportion to their size, ${config.rebalanceEveryMonths ? 'with rebalancing' : 'with no rebalancing'}.`,
+      'infl-first': 'Spending was taken from inflation-adjusted bonds first, then bonds, then stocks, with no rebalancing.',
+      'bond-first': 'Spending was taken from bonds first, then inflation-adjusted bonds, then stocks, with no rebalancing.',
+      'bonds-even': 'Spending was taken from bonds and inflation-adjusted bonds equally (either one covers the other once it runs out), then stocks, with no rebalancing.',
+    }[config.withdrawalRule];
+    if (!config.income) return ruleText;
+    const inc = config.income;
+    const when = inc.startMonth === 0 ? 'from the start' : `starting ${inc.startYears} year${inc.startYears === 1 ? '' : 's'} in`;
+    const how = inc.inflationAdjusted ? 'in today’s dollars, raised with inflation' : 'a fixed amount, not raised with inflation';
+    return `${ruleText} Additional income of ${formatDollars(inc.annual)}/year (${how}) is received ${when}; only spending above it comes out of the portfolio, and any surplus is added to it.`;
   }
 
   // ---------------------------------------------------------------------
@@ -1136,7 +1196,8 @@
     { label: 'Bond price', hint: 'From your bond CSV', csv: (r) => r.bondPrice, cell: (r) => formatPrice(r.bondPrice) },
     { label: 'Infl-adj bond price', hint: 'Synthetic: the inflation index compounded at your real yield', csv: (r) => r.synthPrice.toFixed(4), cell: (r) => formatPrice(r.synthPrice) },
     { label: 'Inflation index', hint: 'From your inflation CSV', csv: (r) => r.inflPrice, cell: (r) => formatPrice(r.inflPrice) },
-    { label: 'Spending', hint: 'Withdrawn this month (annual spending / 12, inflated)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending) },
+    { label: 'Spending', hint: 'Spent this month (annual spending / 12, inflated)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending) },
+    { label: 'Income', hint: 'Additional retirement income received this month; only the rest of spending comes out of the portfolio', csv: (r) => r.income.toFixed(2), cell: (r) => (r.income ? formatDollars(r.income) : '') },
     { label: 'Stock balance', hint: 'Held in stocks at month end', csv: (r) => r.stockBalance.toFixed(2), cell: (r) => formatDollars(r.stockBalance) },
     { label: 'Bond balance', hint: 'Held in bonds at month end', csv: (r) => r.bondBalance.toFixed(2), cell: (r) => formatDollars(r.bondBalance) },
     { label: 'Infl-adj bond balance', hint: 'Held in inflation-adjusted bonds at month end', csv: (r) => r.synthBalance.toFixed(2), cell: (r) => formatDollars(r.synthBalance) },
@@ -1484,6 +1545,7 @@
   window.SeqRiskApp = {
     formatMonthKey,
     formatDollars,
+    describeSpendingSetup,
     showStatus(text, kind) {
       runStatusEl.textContent = text;
       runStatusEl.classList.toggle('error', kind === 'error');

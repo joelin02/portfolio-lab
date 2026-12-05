@@ -5,8 +5,9 @@
 //
 // Score = safe withdrawal rate: the highest starting withdrawal (as a share
 // of the portfolio, raised with inflation every month after) that survived
-// every historical period. It comes straight from the break-even formula in
-// optimizer-core.js, which is exact for this app's withdrawal rule.
+// every historical period. For the pro-rata spending rule it comes straight
+// from the exact break-even formula in optimizer-core.js; for the
+// bonds-first rules it's found by bisection on a direct simulation.
 (function () {
   const STEP = 1;
   const N = Math.round(100 / STEP);
@@ -60,6 +61,10 @@
       numCycles,
       months,
       rebalanceEvery: config.rebalanceEveryMonths,
+      rule: config.withdrawalRule,
+      inc: config.income
+        ? { rate: config.income.annual / config.initialPortfolio, startMonth: config.income.startMonth, adjusted: config.income.inflationAdjusted }
+        : null,
       userRate: config.annualSpending / config.initialPortfolio,
     };
 
@@ -182,6 +187,7 @@
       const diff = res.swr[yi] - bestSwr;
       lines.push(`<div>Your allocation (${allocShort(yours)}) has a safe withdrawal rate of ${pct(res.swr[yi])}${diff < -0.00005 ? `, ${(Math.abs(diff) * 100).toFixed(2)} points below the best` : ', tied with the best'}, and survived ${successPct(yi).toFixed(1)}% of periods at your spending.</div>`);
     }
+    lines.push(`<div>${App.describeSpendingSetup(config).replace(/was taken/g, 'is taken')}${config.income ? ' The safe withdrawal rate is total spending, income included, as a share of the starting portfolio.' : ''}</div>`);
     lines.push(`<div class="muted">${near.toLocaleString()} allocation${near === 1 ? '' : 's'} come${near === 1 ? 's' : ''} within 0.10 points of the best. ${near > 20 ? 'The top is a broad plateau rather than a single point, so treat the exact winner loosely. Anything in the brightest zone did about as well in history.' : 'The top is fairly sharp.'} History is one sample: the best mix for these past periods is not guaranteed to be the best for yours.</div>`);
     statsEl.innerHTML = lines.join('');
   }
@@ -216,10 +222,10 @@
   function renderSelected() {
     const idx = selectedIdx;
     const [s, b, i] = grid[idx];
-    const { data, config, numCycles, months } = res;
+    const { data, config, numCycles } = res;
     const byYear = new Map();
     for (let c = 0; c < numCycles; c++) {
-      const rate = Core.cycleBreakEvenRate(data.fs, data.fb, data.fi, data.fI, c, months, s / 100, b / 100, i / 100, data.rebalanceEvery);
+      const rate = Core.cycleBreakEvenRate(data, c, s / 100, b / 100, i / 100);
       const year = res.keys[c].slice(0, 4);
       const cur = byYear.get(year);
       if (!cur || rate < cur.rate) byYear.set(year, { rate, c });
