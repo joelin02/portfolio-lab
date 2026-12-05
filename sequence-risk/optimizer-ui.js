@@ -22,6 +22,13 @@
   const topEl = document.getElementById('opt-top');
   const zoomToggle = document.getElementById('opt-zoom');
   const metricInputs = document.querySelectorAll('input[name="opt-metric"]');
+  const basisInputs = document.querySelectorAll('input[name="opt-end-basis"]');
+  const basisRow = basisInputs[0].closest('.opt-control-row');
+  const basisUserLabel = document.getElementById('opt-basis-user');
+  const flatNoteEl = document.getElementById('opt-flat-note');
+  const scatter = document.getElementById('opt-scatter');
+  const scatterTip = document.getElementById('opt-scatter-tooltip');
+  const scatterSub = document.getElementById('opt-scatter-sub');
 
   const grid = Core.allocationGrid(STEP);
   // Row offsets for the stocks-major grid order: index(s, b) = rowStart[s] + b.
@@ -72,6 +79,7 @@
     const swr = new Float64Array(total);
     const worst = new Int32Array(total);
     const survived = new Int32Array(total);
+    const ends = new Float64Array(total * 10);
     const started = performance.now();
     const label = `Testing ${total.toLocaleString()} allocations × ${numCycles.toLocaleString()} historical ${config.years}-year periods`;
     App.setRunning(true);
@@ -83,13 +91,14 @@
       App.setRunning(false);
       const secs = ((performance.now() - started) / 1000).toFixed(1);
       App.showStatus(`✓ Tested ${total.toLocaleString()} allocations against ${numCycles.toLocaleString()} periods in ${secs} s.`, 'ready');
-      show({ swr, worst, survived, data, config, keys: timeline.keys, months, numCycles });
+      show({ swr, worst, survived, ends, data, config, keys: timeline.keys, months, numCycles });
     };
 
     const store = (from, part) => {
       swr.set(part.swr, from);
       worst.set(part.worst, from);
       survived.set(part.survived, from);
+      ends.set(part.ends, from * 10);
     };
 
     let count = 1;
@@ -150,11 +159,13 @@
     res = { ...r, ranked, best: ranked[0] };
     selectedIdx = res.best;
     yours = [r.config.allocStock, r.config.allocBond, r.config.allocInflation];
+    basisUserLabel.textContent = `Your ${App.formatDollarsCompact(r.config.annualSpending)}/yr`;
     section.classList.remove('hidden');
     renderStats();
     renderTop();
     renderSelected();
     drawMap();
+    drawScatter();
     section.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -163,6 +174,24 @@
   const allocShort = ([s, b, i]) => `${s} / ${b} / ${i}`;
   const successPct = (idx) => (res.survived[idx] / res.numCycles) * 100;
   const periodText = (c) => `${App.formatMonthKey(res.keys[c])} – ${App.formatMonthKey(res.keys[c + res.months - 1])}`;
+
+  // Ending balances, in today's dollars: stat is one of Core.END_STATS
+  // (mean, median, p10, min, max), basis 'swr' (spending at the mix's own
+  // safe rate) or 'user' (your spending).
+  const STAT_NAMES = { median: 'Median', mean: 'Average', p10: '10th percentile', min: 'Lowest', max: 'Highest' };
+  const endVal = (idx, stat, basis) =>
+    res.ends[idx * 10 + (basis === 'user' ? 5 : 0) + Core.END_STATS.indexOf(stat)] * res.config.initialPortfolio;
+  const money = (v) => App.formatDollarsCompact(v);
+  function endBasis() {
+    return document.querySelector('input[name="opt-end-basis"]:checked').value;
+  }
+  // The ending-balance statistic in view: the map's if it shows one, else
+  // the median.
+  function endStat() {
+    const m = metric();
+    return m.startsWith('end-') ? m.slice(4) : 'median';
+  }
+  const basisText = (basis) => (basis === 'user' ? `spending your ${money(res.config.annualSpending)}/yr` : 'spending at its own safe rate');
 
   function yoursIdx() {
     if (!yours) return null;
@@ -187,6 +216,11 @@
       const diff = res.swr[yi] - bestSwr;
       lines.push(`<div>Your allocation (${allocShort(yours)}) has a safe withdrawal rate of ${pct(res.swr[yi])}${diff < -0.00005 ? `, ${(Math.abs(diff) * 100).toFixed(2)} points below the best` : ', tied with the best'}, and survived ${successPct(yi).toFixed(1)}% of periods at your spending.</div>`);
     }
+    // Near-ties on SWR can end with very different balances: name the mix
+    // among them that left the most behind.
+    const nearTop = res.ranked.filter((i) => res.swr[i] >= bestSwr - 0.001);
+    const richest = nearTop.reduce((a, b2) => (endVal(b2, 'median', 'swr') > endVal(a, 'median', 'swr') ? b2 : a), best);
+    lines.push(`<div>At its own safe rate, the best allocation's median period ended with ${money(endVal(best, 'median', 'swr'))} in today's dollars (10th percentile ${money(endVal(best, 'p10', 'swr'))}, highest ${money(endVal(best, 'max', 'swr'))}).${richest !== best ? ` Among the allocations within 0.10 points of the best rate, ${allocShort(grid[richest])} left the most behind: a median of ${money(endVal(richest, 'median', 'swr'))} at a ${pct(res.swr[richest])} rate.` : ''}</div>`);
     lines.push(`<div>${App.describeSpendingSetup(config).replace(/was taken/g, 'is taken')}${config.income ? ' The safe withdrawal rate is total spending, income included, as a share of the starting portfolio.' : ''}</div>`);
     lines.push(`<div class="muted">${near.toLocaleString()} allocation${near === 1 ? '' : 's'} come${near === 1 ? 's' : ''} within 0.10 points of the best. ${near > 20 ? 'The top is a broad plateau rather than a single point, so treat the exact winner loosely. Anything in the brightest zone did about as well in history.' : 'The top is fairly sharp.'} History is one sample: the best mix for these past periods is not guaranteed to be the best for yours.</div>`);
     statsEl.innerHTML = lines.join('');
@@ -199,9 +233,10 @@
         <td>${n + 1}</td><td>${s}%</td><td>${b}%</td><td>${i}%</td>
         <td class="num">${pct(res.swr[idx], 3)}</td>
         <td class="num">${successPct(idx).toFixed(1)}%</td>
+        <td class="num">${money(endVal(idx, 'median', 'swr'))}</td>
         <td>${App.formatMonthKey(res.keys[res.worst[idx]])}</td></tr>`;
     }).join('');
-    topEl.innerHTML = `<thead><tr><th>#</th><th title="Stocks">Stk</th><th title="Bonds">Bnd</th><th title="Inflation-adjusted bonds">Infl</th><th class="num" title="Safe withdrawal rate">SWR</th><th class="num" title="Share of periods that survived at your spending">At yours</th><th title="Start of the period that set the safe withdrawal rate">Worst start</th></tr></thead><tbody>${rows}</tbody>`;
+    topEl.innerHTML = `<thead><tr><th>#</th><th title="Stocks">Stk</th><th title="Bonds">Bnd</th><th title="Inflation-adjusted bonds">Infl</th><th class="num" title="Safe withdrawal rate">SWR</th><th class="num" title="Share of periods that survived at your spending">At yours</th><th class="num" title="Median ending balance at this mix's own safe rate, in today's dollars">Median end</th><th title="Start of the period that set the safe withdrawal rate">Worst start</th></tr></thead><tbody>${rows}</tbody>`;
   }
 
   topEl.addEventListener('click', (e) => {
@@ -214,6 +249,7 @@
     renderTop();
     renderSelected();
     paintOverlay();
+    paintScatterOverlay();
   }
 
   // The selected allocation's worst periods: every cycle's break-even rate,
@@ -241,6 +277,11 @@
       </div>
       <div class="opt-sel-big">${pct(res.swr[idx])}<small>safe withdrawal rate · ${App.formatDollars(res.swr[idx] * config.initialPortfolio)}/yr</small></div>
       <div class="opt-sel-line">Survived ${res.survived[idx].toLocaleString()} of ${numCycles.toLocaleString()} periods (${successPct(idx).toFixed(1)}%) at your ${App.formatDollars(config.annualSpending)}/yr.</div>
+      <div class="opt-sel-sub">Ending balance, today's dollars:</div>
+      <table class="opt-ends">
+        <thead><tr><th></th><th>At its ${pct(res.swr[idx])}</th><th>At your ${money(config.annualSpending)}</th></tr></thead>
+        <tbody>${['median', 'mean', 'p10', 'min', 'max'].map((st) => `<tr class="${metric() === 'end-' + st ? 'current' : ''}"><td>${STAT_NAMES[st]}</td><td>${money(endVal(idx, st, 'swr'))}</td><td>${money(endVal(idx, st, 'user'))}</td></tr>`).join('')}</tbody>
+      </table>
       <div class="opt-sel-sub">Worst periods (lowest rate per start year):</div>
       <ol class="opt-worst">${worstYears.map((w) => `<li><span>${periodText(w.c)}</span><span class="num">${pct(w.rate)}</span></li>`).join('')}</ol>
       <button type="button" class="detail-button primary" id="opt-backtest">Backtest this allocation</button>`;
@@ -251,19 +292,46 @@
   // Ternary map
   // ---------------------------------------------------------------------
 
-  metricInputs.forEach((el) => el.addEventListener('change', () => res && drawMap()));
+  function redrawAll() {
+    if (!res) return;
+    drawMap();
+    drawScatter();
+    renderSelected();
+  }
+  metricInputs.forEach((el) => el.addEventListener('change', redrawAll));
+  basisInputs.forEach((el) => el.addEventListener('change', redrawAll));
   zoomToggle.addEventListener('change', () => res && drawMap());
   window.addEventListener('resize', () => {
-    if (res && !section.classList.contains('hidden')) drawMap();
+    if (res && !section.classList.contains('hidden')) {
+      drawMap();
+      drawScatter();
+    }
   });
 
   function metric() {
     return document.querySelector('input[name="opt-metric"]:checked').value;
   }
 
-  function values() {
-    if (metric() === 'swr') return Float64Array.from(res.swr, (v) => v * 100);
-    return Float64Array.from(res.survived, (v) => (v / res.numCycles) * 100);
+  // The colored measure. Ending balances are colored on a log scale (a
+  // mix that ends with $4M vs $2M differs as much as $1M vs $500k), with
+  // everything at or below 1% of the starting portfolio sharing the
+  // bottom color. scale.fmt labels a colored value; scale.floor is set
+  // when that bottom bin is in use.
+  function colorScale() {
+    const m = metric();
+    if (m === 'swr') return { vals: Float64Array.from(res.swr, (v) => v * 100), fmt: (v, d = 2) => `${v.toFixed(d)}%`, title: ['SWR'], digits: 2 };
+    if (m === 'success') return { vals: Float64Array.from(res.survived, (v) => (v / res.numCycles) * 100), fmt: (v, d = 1) => `${v.toFixed(d)}%`, title: ['Success'], digits: 1 };
+    const stat = m.slice(4);
+    const basis = endBasis();
+    const floor = res.config.initialPortfolio * 0.01;
+    const vals = new Float64Array(grid.length);
+    let floored = false;
+    for (let k = 0; k < grid.length; k++) {
+      const v = endVal(k, stat, basis);
+      if (v <= floor) floored = true;
+      vals[k] = Math.log10(Math.max(v, floor));
+    }
+    return { vals, log: true, floor: floored ? Math.log10(floor) : null, fmt: (v) => money(Math.pow(10, v)), title: [STAT_NAMES[stat] === '10th percentile' ? '10th pct' : STAT_NAMES[stat], 'ending $'] };
   }
 
   const LUT = d3.range(256).map((k) => {
@@ -296,7 +364,10 @@
       return [s * 100, b * 100, (1 - s - b) * 100];
     };
 
-    const vals = values();
+    const scale = colorScale();
+    const vals = scale.vals;
+    const swrVals = Float64Array.from(res.swr, (v) => v * 100);
+    basisRow.classList.toggle('disabled', !metric().startsWith('end-'));
     let hi = -Infinity;
     let lo = Infinity;
     for (const v of vals) {
@@ -304,7 +375,9 @@
       if (v < lo) lo = v;
     }
     if (zoomToggle.checked) lo = d3.quantileSorted(Float64Array.from(vals).sort(), 0.75);
-    if (hi - lo < 1e-9) lo = hi - 1;
+    const flat = hi - lo < 1e-9;
+    if (flat) lo = hi - 1;
+    showFlatNote(flat);
     const colorIdx = (v) => Math.max(0, Math.min(255, Math.round(((v - lo) / (hi - lo)) * 255)));
 
     // Smooth fill: every pixel interpolates the scores of the three grid
@@ -343,8 +416,16 @@
       });
     }
 
-    const levels = d3.ticks(lo, hi, 7).filter((L) => L > lo && L < hi);
-    drawContours(ctx, vals, levels, toXY);
+    // Iso-lines are always safe withdrawal rate.
+    let sLo = Infinity;
+    let sHi = -Infinity;
+    for (const v of swrVals) {
+      if (v < sLo) sLo = v;
+      if (v > sHi) sHi = v;
+    }
+    if (metric() === 'swr' && zoomToggle.checked) sLo = lo;
+    const swrLevels = d3.ticks(sLo, sHi, 7).filter((L) => L > sLo && L < sHi);
+    drawContours(ctx, swrVals, swrLevels, toXY);
 
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1;
@@ -400,10 +481,10 @@
     ctx.fillText('stock % · no bonds', 0, 0);
     ctx.restore();
 
-    drawColorbar(ctx, cssW, lo, hi, levels);
+    drawColorbar(ctx, cssW, lo, hi, scale);
 
     baseSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    geom = { dpr, toXY, toBary, vals, lo, hi };
+    geom = { dpr, toXY, toBary, vals, lo, hi, scale };
     paintOverlay();
   }
 
@@ -431,7 +512,7 @@
     }
     const pt = ([s, b]) => toXY(s * STEP, b * STEP, 100 - (s + b) * STEP);
     const val = ([s, b]) => vals[indexOf(s, b)];
-    const fmt = metric() === 'swr' ? (L) => `${+L.toFixed(2)}%` : (L) => `${+L.toFixed(1)}%`;
+    const fmt = (L) => `${+L.toFixed(2)}%`;
     const labels = [];
     levels.forEach((L) => {
       const segs = [];
@@ -477,9 +558,9 @@
     });
   }
 
-  function drawColorbar(ctx, cssW, lo, hi, levels) {
+  function drawColorbar(ctx, cssW, lo, hi, scale) {
     const x = cssW - 64;
-    const top = 40;
+    const top = 48;
     const h = 220;
     const w = 14;
     for (let k = 0; k < h; k++) {
@@ -494,23 +575,53 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const yFor = (v) => top + h - ((v - lo) / (hi - lo)) * h;
-    const digits = metric() === 'swr' ? 2 : 1;
-    [lo, ...levels, hi].forEach((v, n, arr) => {
+    let ticks;
+    if (scale.log) {
+      // Round dollar amounts: 1, 2 and 5 times a power of ten.
+      ticks = [];
+      for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) {
+        [1, 2, 5].forEach((m) => {
+          const L = Math.log10(m) + e;
+          if (L > lo && L < hi) ticks.push(L);
+        });
+      }
+      if (ticks.length > 7) ticks = ticks.filter((L) => Math.abs(L - Math.round(L)) < 1e-9 || Math.abs(L - Math.round(L) - Math.log10(2)) > 0.01);
+    } else {
+      ticks = d3.ticks(lo, hi, 7).filter((L) => L > lo && L < hi);
+    }
+    const label = (v, isEnd) => (scale.log ? scale.fmt(v) : scale.fmt(v, isEnd ? scale.digits : Math.max(0, scale.digits - 1)));
+    [lo, ...ticks, hi].forEach((v, n, arr) => {
       const y = yFor(v);
       const isEnd = n === 0 || n === arr.length - 1;
       if (!isEnd && (Math.abs(y - yFor(lo)) < 12 || Math.abs(y - yFor(hi)) < 12)) return;
       ctx.fillRect(x + w, y - 0.5, 4, 1);
-      ctx.fillText(`${v.toFixed(isEnd ? digits : Math.max(0, digits - 1))}%`, x + w + 7, y);
+      const text = n === 0 && scale.floor !== null && scale.floor !== undefined && Math.abs(v - scale.floor) < 1e-9 ? `≤${label(v, true)}` : label(v, isEnd);
+      ctx.fillText(text, x + w + 7, y);
     });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = '#e6e8f0';
-    ctx.fillText(metric() === 'swr' ? 'SWR' : 'Success', x + w / 2 + 8, top - 10);
+    scale.title.forEach((t, n) => ctx.fillText(t, x + w / 2 + 8, top - 10 - (scale.title.length - 1 - n) * 13));
     if (zoomToggle.checked) {
       ctx.fillStyle = '#adafb8';
       ctx.textBaseline = 'top';
       ctx.fillText('and below', x + w / 2 + 8, top + h + 8);
     }
+  }
+
+  // A measure that's the same everywhere (the lowest ending balance at each
+  // mix's own safe rate is ~$0 by definition) gets an explanation.
+  function showFlatNote(flat) {
+    let text = '';
+    if (flat && metric() === 'end-min' && endBasis() === 'swr') {
+      text = "Every mix shows the same color here because, spending at its own safe rate, each mix's worst period ends at about $0. That is what makes the rate the highest safe one. Switch to “Your spending” or another statistic to compare mixes.";
+    } else if (flat && metric() === 'end-min') {
+      text = `Every mix shows the same color here because every mix ran out of money in at least one historical period at your ${money(res.config.annualSpending)}/yr, so its lowest ending balance is $0. Try the 10th percentile, or each mix's own SWR.`;
+    } else if (flat) {
+      text = 'Every allocation has the same value for this measure, so the map is one color.';
+    }
+    flatNoteEl.textContent = text;
+    flatNoteEl.classList.toggle('hidden', !text);
   }
 
   // Markers drawn over the stored map: ★ best, ○ yours, ring = selected,
@@ -585,6 +696,7 @@
     if (idx === hoverIdx) return positionTooltip(e);
     hoverIdx = idx;
     paintOverlay();
+    paintScatterOverlay();
     if (idx === null) {
       tooltip.classList.add('hidden');
       canvas.style.cursor = '';
@@ -596,6 +708,7 @@
       <div class="tooltip-start">${s}% stocks · ${b}% bonds · ${i}% infl-adj</div>
       <div class="tooltip-value">${pct(res.swr[idx])} SWR</div>
       <div class="tooltip-year">${successPct(idx).toFixed(1)}% of periods survive your spending</div>
+      ${endTooltipLines(idx)}
       <div class="tooltip-year">Worst: ${periodText(res.worst[idx])}</div>
       <div class="tooltip-hint">Click to select</div>`;
     tooltip.classList.remove('hidden');
@@ -605,7 +718,17 @@
     hoverIdx = null;
     tooltip.classList.add('hidden');
     paintOverlay();
+    paintScatterOverlay();
   });
+
+  // Ending balances for a tooltip, at the basis picked above the map.
+  function endTooltipLines(idx) {
+    const basis = endBasis();
+    const stat = endStat();
+    return `<div class="tooltip-year">Ending balance ${basis === 'user' ? `at your ${money(res.config.annualSpending)}/yr` : 'at its SWR'}, today's $:</div>
+      <div class="tooltip-year"><b>${STAT_NAMES[stat]} ${money(endVal(idx, stat, basis))}</b>${stat !== 'median' ? ` · median ${money(endVal(idx, 'median', basis))}` : ''}</div>
+      <div class="tooltip-year">10th pct ${money(endVal(idx, 'p10', basis))} · range ${money(endVal(idx, 'min', basis))}–${money(endVal(idx, 'max', basis))}</div>`;
+  }
   canvas.addEventListener('click', (e) => {
     const idx = pick(e.clientX, e.clientY);
     if (idx !== null) select(idx);
@@ -620,6 +743,190 @@
     tooltip.style.top = Math.max(0, e.clientY - host.top - 14) + 'px';
   }
 
+  // ---------------------------------------------------------------------
+  // Frontier chart: safe withdrawal rate vs ending balance
+  // ---------------------------------------------------------------------
+
+  let sGeom = null;
+  let sSnapshot = null;
+
+  // Each mix's dot color: the three asset colors blended by weight.
+  function mixColors() {
+    const css = getComputedStyle(document.getElementById('view-seq'));
+    const rgb = (name, fallback) => {
+      const c = d3.rgb(css.getPropertyValue(name).trim() || fallback);
+      return [c.r, c.g, c.b];
+    };
+    return [rgb('--series-stock', '#90e58c'), rgb('--series-bond', '#8ab4f8'), rgb('--series-inflation', '#c792ea')];
+  }
+
+  function drawScatter() {
+    const stat = endStat();
+    const basis = endBasis();
+    const P = res.config.initialPortfolio;
+    scatterSub.textContent = `${STAT_NAMES[stat]} ending balance across every historical period, ${basisText(basis)}, in today's dollars, against the safe withdrawal rate. Hover to compare, click to select.`;
+
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = Math.max(320, scatter.parentElement.clientWidth - 16);
+    const cssH = 360;
+    scatter.style.width = cssW + 'px';
+    scatter.style.height = cssH + 'px';
+    scatter.width = Math.round(cssW * dpr);
+    scatter.height = Math.round(cssH * dpr);
+    const ctx = scatter.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const m = { l: 64, r: 20, t: 12, b: 40 };
+
+    const floor = P * 0.01;
+    const xs = Float64Array.from(res.swr, (v) => v * 100);
+    const ys = new Float64Array(grid.length);
+    for (let k = 0; k < grid.length; k++) ys[k] = Math.max(endVal(k, stat, basis), floor);
+    const x = d3.scaleLinear().domain(d3.extent(xs)).nice().range([m.l, cssW - m.r]);
+    const [yMin, yMax] = d3.extent(ys);
+    const y = (yMax / yMin > 4 ? d3.scaleLog() : d3.scaleLinear())
+      .domain(yMax / yMin > 4 ? [yMin, yMax] : [Math.min(0, yMin), yMax * 1.05])
+      .nice()
+      .range([cssH - m.b, m.t]);
+
+    // Axes and gridlines.
+    ctx.font = '11px "Google Sans", Roboto, Arial, sans-serif';
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.fillStyle = '#adafb8';
+    ctx.lineWidth = 1;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    x.ticks(8).forEach((t) => {
+      ctx.beginPath();
+      ctx.moveTo(x(t), m.t);
+      ctx.lineTo(x(t), cssH - m.b);
+      ctx.stroke();
+      ctx.fillText(`${+t.toFixed(2)}%`, x(t), cssH - m.b + 6);
+    });
+    ctx.fillText('Safe withdrawal rate', (m.l + cssW - m.r) / 2, cssH - 16);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    let yTicks = y.ticks(6);
+    if (yTicks.length > 8) yTicks = yTicks.filter((t) => /^[125]/.test(String(t)));
+    yTicks.forEach((t) => {
+      ctx.beginPath();
+      ctx.moveTo(m.l, y(t));
+      ctx.lineTo(cssW - m.r, y(t));
+      ctx.stroke();
+      ctx.fillText(money(t), m.l - 6, y(t));
+    });
+
+    // Dots, in a deterministic shuffled order so no mix family always
+    // paints on top.
+    const cols = mixColors();
+    const order = Array.from(grid.keys()).sort((a, b) => ((a * 2654435761) % 4093) - ((b * 2654435761) % 4093));
+    order.forEach((k) => {
+      const [s, b, i] = grid[k];
+      const c = [0, 1, 2].map((j) => Math.round((cols[0][j] * s + cols[1][j] * b + cols[2][j] * i) / 100));
+      ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.75)`;
+      ctx.fillRect(x(xs[k]) - 1.5, y(ys[k]) - 1.5, 3, 3);
+    });
+
+    // Frontier: walk from the highest rate down, keeping each mix that
+    // beats every higher-rate mix's balance.
+    const byRate = Array.from(grid.keys()).sort((a, b) => xs[b] - xs[a] || ys[b] - ys[a]);
+    const frontier = [];
+    let best = -Infinity;
+    byRate.forEach((k) => {
+      if (ys[k] > best) {
+        frontier.push(k);
+        best = ys[k];
+      }
+    });
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    frontier.forEach((k, n) => (n ? ctx.lineTo(x(xs[k]), y(ys[k])) : ctx.moveTo(x(xs[k]), y(ys[k]))));
+    ctx.stroke();
+    if (yMin <= floor) {
+      ctx.fillStyle = '#adafb8';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`Bottom row: ${money(floor)} or less`, m.l + 6, cssH - m.b - 4);
+    }
+
+    sSnapshot = ctx.getImageData(0, 0, scatter.width, scatter.height);
+    sGeom = { dpr, x, y, xs, ys, frontier: new Set(frontier) };
+    paintScatterOverlay();
+  }
+
+  function paintScatterOverlay() {
+    if (!sSnapshot || !sGeom || !res) return;
+    const ctx = scatter.getContext('2d');
+    ctx.putImageData(sSnapshot, 0, 0);
+    ctx.setTransform(sGeom.dpr, 0, 0, sGeom.dpr, 0, 0);
+    const at = (k) => ({ x: sGeom.x(sGeom.xs[k]), y: sGeom.y(sGeom.ys[k]) });
+    const yi = yoursIdx();
+    if (yi !== null) {
+      ring(ctx, at(yi), 6, '#8ab4f8', 2.5);
+      tag(ctx, at(yi), 'yours');
+    }
+    if (selectedIdx !== res.best) ring(ctx, at(selectedIdx), 7, '#ffffff', 2);
+    star(ctx, at(res.best));
+    if (hoverIdx !== null) ring(ctx, at(hoverIdx), 5, '#ffffff', 1.5);
+  }
+
+  function scatterPick(e) {
+    if (!sGeom) return null;
+    const rect = scatter.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    let bestK = null;
+    let bestD = 64; // within 8 px
+    for (let k = 0; k < grid.length; k++) {
+      const dx = sGeom.x(sGeom.xs[k]) - px;
+      const dy = sGeom.y(sGeom.ys[k]) - py;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        bestK = k;
+      }
+    }
+    return bestK;
+  }
+
+  scatter.addEventListener('mousemove', (e) => {
+    const k = scatterPick(e);
+    if (k !== hoverIdx) {
+      hoverIdx = k;
+      paintScatterOverlay();
+      paintOverlay();
+    }
+    if (k === null) {
+      scatterTip.classList.add('hidden');
+      scatter.style.cursor = '';
+      return;
+    }
+    scatter.style.cursor = 'pointer';
+    const [s, b, i] = grid[k];
+    scatterTip.innerHTML = `
+      <div class="tooltip-start">${s}% stocks · ${b}% bonds · ${i}% infl-adj</div>
+      <div class="tooltip-value">${pct(res.swr[k])} SWR</div>
+      ${endTooltipLines(k)}
+      ${sGeom.frontier.has(k) ? '<div class="tooltip-year">On the frontier</div>' : ''}
+      <div class="tooltip-hint">Click to select</div>`;
+    scatterTip.classList.remove('hidden');
+    const host = scatter.parentElement.getBoundingClientRect();
+    let left = e.clientX - host.left + 14;
+    if (left + 260 > host.width) left = e.clientX - host.left - 270;
+    scatterTip.style.left = left + 'px';
+    scatterTip.style.top = Math.max(0, e.clientY - host.top - 14) + 'px';
+  });
+  scatter.addEventListener('mouseleave', () => {
+    hoverIdx = null;
+    scatterTip.classList.add('hidden');
+    paintScatterOverlay();
+    paintOverlay();
+  });
+  scatter.addEventListener('click', (e) => {
+    const k = scatterPick(e);
+    if (k !== null) select(k);
+  });
+
   window.SeqRiskOptimizer = {
     run,
     cancel,
@@ -629,6 +936,7 @@
       if (!res) return;
       renderStats();
       paintOverlay();
+      paintScatterOverlay();
     },
   };
 })();

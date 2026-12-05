@@ -1545,6 +1545,7 @@
   window.SeqRiskApp = {
     formatMonthKey,
     formatDollars,
+    formatDollarsCompact,
     describeSpendingSetup,
     showStatus(text, kind) {
       runStatusEl.textContent = text;

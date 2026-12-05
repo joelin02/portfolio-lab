@@ -115,7 +115,9 @@
   }
 
   // Closed-form break-even rate for the pro-rata rule (see the top).
-  function proRataBreakEven(d, start, ws, wb, wi) {
+  // If `out` is given it receives [G_end, A_end, B_end, I_end], from which
+  // the ending balance at any rate S follows directly (proRataEnd).
+  function proRataBreakEven(d, start, ws, wb, wi, out) {
     const { fs, fb, fi, fI, months, rebalanceEvery, inc } = d;
     const R = inc ? inc.rate : 0;
     const incStart = inc ? inc.startMonth : Infinity;
@@ -128,13 +130,14 @@
     let bb = wb;
     let bi = wi;
     let infl = 1;
+    let g = 1;
     for (let m = 1; m < months; m++) {
       const t = start + m - 1;
       bs *= fs[t];
       bb *= fb[t];
       bi *= fi[t];
       infl *= fI[t];
-      const g = gBlock * (bs + bb + bi);
+      g = gBlock * (bs + bb + bi);
       A += infl / g;
       if (m >= incStart) B += (adjusted ? infl : 1) / g;
       const v = (12 + R * B) / A;
@@ -146,7 +149,65 @@
         bi = wi;
       }
     }
+    if (out) {
+      out[0] = g;
+      out[1] = A;
+      out[2] = B;
+      out[3] = infl;
+    }
     return min;
+  }
+
+  // Ending balance in start-of-retirement dollars (units of P) at rate S,
+  // from proRataBreakEven's out; 0 if the cycle ran out (S >= its rate r).
+  function proRataEnd(o, S, R, r) {
+    if (S >= r) return 0;
+    return Math.max(0, (o[0] * (1 - (S / 12) * o[1] + (R / 12) * o[2])) / o[3]);
+  }
+
+  // Bonds-first rules: ending balance in start-of-retirement dollars (units
+  // of P) at rate S, or -1 if the cycle ran out on the way.
+  function orderEnd(d, start, S, ws, wb, wi) {
+    const { fs, fb, fi, fI, months, rule, inc } = d;
+    const b = scratch;
+    b[0] = ws;
+    b[1] = wb;
+    b[2] = wi;
+    let infl = 1;
+    let total = 1;
+    for (let m = 0; m < months; m++) {
+      if (m > 0) {
+        const t = start + m - 1;
+        b[0] *= fs[t];
+        b[1] *= fb[t];
+        b[2] *= fi[t];
+        infl *= fI[t];
+      }
+      withdraw(b, (S / 12) * infl - incomeAt(inc, m, infl), rule);
+      total = b[0] + b[1] + b[2];
+      if (total <= 0) return -1;
+    }
+    return total / infl;
+  }
+
+  // Writes mean, median, 10th percentile, min and max of vals[0..n) into
+  // out at offset o (vals is sorted in place).
+  const END_STATS = ['mean', 'median', 'p10', 'min', 'max'];
+  function summarize(vals, out, o) {
+    vals.sort();
+    const n = vals.length;
+    let sum = 0;
+    for (let k = 0; k < n; k++) sum += vals[k];
+    const q = (p) => {
+      const h = (n - 1) * p;
+      const lo = Math.floor(h);
+      return vals[lo] + (vals[Math.min(n - 1, lo + 1)] - vals[lo]) * (h - lo);
+    };
+    out[o] = sum / n;
+    out[o + 1] = q(0.5);
+    out[o + 2] = q(0.1);
+    out[o + 3] = vals[0];
+    out[o + 4] = vals[n - 1];
   }
 
   const TOL = 1e-6; // bisection tolerance on the rate (0.0001 points)
@@ -209,8 +270,10 @@
   // exact break-even (st.rates: cycle -> last rate); one pass over every
   // cycle at the lowest of those confirms nothing else fails first, and any
   // cycle that does joins the candidates. `st` carries over between
-  // allocations. Returns { rate, worst }, within TOL of the exact answer.
-  function orderSwr(d, numCycles, ws, wb, wi, st) {
+  // allocations. Returns { rate, worst }, within TOL of the exact answer,
+  // and fills endsOut[c] with each cycle's ending balance at that rate
+  // (the confirming pass simulates every cycle there anyway).
+  function orderSwr(d, numCycles, ws, wb, wi, st, endsOut) {
     if (!st.rates) {
       st.rates = new Map();
       for (let c = 0; c < numCycles; c++) st.rates.set(c, bisectCycle(d, c, ws, wb, wi, 0.04, 1e-4));
@@ -228,12 +291,16 @@
       }
       let failed = -1;
       for (let c = 0; c < numCycles; c++) {
-        if (!rates.has(c) && !survives(d, c, min, ws, wb, wi)) {
+        if (rates.has(c)) continue;
+        const e = orderEnd(d, c, min, ws, wb, wi);
+        if (e < 0) {
           failed = c;
           break;
         }
+        endsOut[c] = e;
       }
       if (failed < 0) {
+        for (const c of rates.keys()) endsOut[c] = Math.max(0, orderEnd(d, c, min, ws, wb, wi));
         // Keep the cycles near the minimum as next allocation's candidates.
         const sorted = [...rates].sort((x, y) => x[1] - y[1]);
         const keep = sorted.filter(([, r], n) => n < 12 || (n < 48 && r <= min * 1.08));
@@ -246,14 +313,24 @@
 
   // Scores allocations [from, to) of `grid`: the safe withdrawal rate (the
   // lowest break-even rate over every historical cycle), which cycle set
-  // it, and how many cycles survive at `userRate`.
+  // it, how many cycles survive at `userRate`, and the ending balances
+  // (start-of-retirement dollars, units of P; a cycle that ran out ends at
+  // 0) summarized as END_STATS twice: at the allocation's own safe rate
+  // (ends[k*10 .. +4]) and at userRate (ends[k*10+5 .. +9]).
   function scoreAllocations(d, grid, from, to, onProgress) {
     const { numCycles, userRate } = d;
     const count = to - from;
     const swr = new Float64Array(count);
     const worst = new Int32Array(count);
     const survived = new Int32Array(count);
+    const ends = new Float64Array(count * 10);
     const st = {}; // orderSwr's candidate cycles, carried between allocations
+    const R = d.inc ? d.inc.rate : 0;
+    const rates = new Float64Array(numCycles);
+    const parts = new Float64Array(numCycles * 4);
+    const atSwr = new Float64Array(numCycles);
+    const atUser = new Float64Array(numCycles);
+    const o = new Float64Array(4);
     for (let k = 0; k < count; k++) {
       const [s, b, i] = grid[from + k];
       const ws = s / 100;
@@ -264,7 +341,9 @@
         let min = Infinity;
         let minIdx = 0;
         for (let c = 0; c < numCycles; c++) {
-          const r = proRataBreakEven(d, c, ws, wb, wi);
+          const r = proRataBreakEven(d, c, ws, wb, wi, o);
+          rates[c] = r;
+          parts.set(o, c * 4);
           if (r < min) {
             min = r;
             minIdx = c;
@@ -273,19 +352,28 @@
         }
         swr[k] = min;
         worst[k] = minIdx;
+        for (let c = 0; c < numCycles; c++) {
+          const oc = parts.subarray(c * 4, c * 4 + 4);
+          atSwr[c] = proRataEnd(oc, min, R, rates[c]);
+          atUser[c] = proRataEnd(oc, userRate, R, rates[c]);
+        }
       } else {
-        const r = orderSwr(d, numCycles, ws, wb, wi, st);
+        const r = orderSwr(d, numCycles, ws, wb, wi, st, atSwr);
         swr[k] = r.rate;
         worst[k] = r.worst;
-        // Below the safe rate every cycle survives, so only count above it.
-        if (userRate < r.rate) ok = numCycles;
-        else for (let c = 0; c < numCycles; c++) if (survives(d, c, userRate, ws, wb, wi)) ok++;
+        for (let c = 0; c < numCycles; c++) {
+          const e = orderEnd(d, c, userRate, ws, wb, wi);
+          if (e > 0) ok++;
+          atUser[c] = Math.max(0, e);
+        }
       }
       survived[k] = ok;
+      summarize(atSwr, ends, k * 10);
+      summarize(atUser, ends, k * 10 + 5);
       if (onProgress && (k & 15) === 15) onProgress(k + 1);
     }
-    return { swr, worst, survived };
+    return { swr, worst, survived, ends };
   }
 
-  root.OptimizerCore = { RULES, withdraw, incomeAt, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
+  root.OptimizerCore = { RULES, END_STATS, proRataEnd, orderEnd, withdraw, incomeAt, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
 })(globalThis);

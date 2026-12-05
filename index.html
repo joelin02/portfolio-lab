@@ -370,26 +370,54 @@
           <div class="results-stats" id="opt-stats"></div>
           <div class="opt-layout">
             <div class="results-canvas-card opt-map-card">
-              <div class="chart-controls">
-                <div class="seg" role="radiogroup" aria-label="Color the map by">
-                  <label><input type="radio" name="opt-metric" value="swr" checked><span>Safe withdrawal rate</span></label>
-                  <label><input type="radio" name="opt-metric" value="success"><span>Success at your spending</span></label>
+              <div class="opt-controls">
+                <div class="opt-control-row">
+                  <span class="opt-control-label">Color by</span>
+                  <div class="seg" role="radiogroup" aria-label="Color the map by">
+                    <label><input type="radio" name="opt-metric" value="swr" checked><span>Safe withdrawal rate</span></label>
+                    <label><input type="radio" name="opt-metric" value="success"><span>Success at your spending</span></label>
+                  </div>
                 </div>
-                <label class="toggle">
-                  <input type="checkbox" id="opt-zoom">
-                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  <span class="toggle-text">Stretch colors over the top range</span>
-                </label>
+                <div class="opt-control-row">
+                  <span class="opt-control-label">Ending balance</span>
+                  <div class="seg" role="radiogroup" aria-label="Color the map by ending balance">
+                    <label><input type="radio" name="opt-metric" value="end-median"><span>Median</span></label>
+                    <label><input type="radio" name="opt-metric" value="end-mean"><span>Average</span></label>
+                    <label><input type="radio" name="opt-metric" value="end-p10"><span>10th percentile</span></label>
+                    <label><input type="radio" name="opt-metric" value="end-min"><span>Lowest</span></label>
+                    <label><input type="radio" name="opt-metric" value="end-max"><span>Highest</span></label>
+                  </div>
+                </div>
+                <div class="opt-control-row">
+                  <span class="opt-control-label">Balances when spending</span>
+                  <div class="seg" role="radiogroup" aria-label="Spending used for ending balances">
+                    <label><input type="radio" name="opt-end-basis" value="swr" checked><span>Each mix's own SWR</span></label>
+                    <label><input type="radio" name="opt-end-basis" value="user"><span id="opt-basis-user">Your spending</span></label>
+                  </div>
+                  <label class="toggle">
+                    <input type="checkbox" id="opt-zoom">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span class="toggle-text">Stretch colors over the top range</span>
+                  </label>
+                </div>
               </div>
               <canvas id="opt-canvas" class="opt-canvas"></canvas>
               <div class="chart-tooltip hidden" id="opt-tooltip"></div>
-              <p class="opt-note">Each point is one allocation. The three weights always add to 100%, so every possible mix lies on this triangle. It's the one slice of a stocks × bonds × inflation-bonds cube where the total is 100%. Corners are 100% of one asset; moving toward a corner adds more of it. Lines join allocations with the same value. ★ marks the best allocation, ○ yours. Hover for numbers, click to select.</p>
+              <p class="opt-note">Each point is one allocation. The three weights always add to 100%, so every possible mix lies on this triangle. It's the one slice of a stocks × bonds × inflation-bonds cube where the total is 100%. Corners are 100% of one asset; moving toward a corner adds more of it. Colors show the measure picked above. The lines always join allocations with the same safe withdrawal rate, so you can follow one rate across the map and see how far ending balances differ along it. Ending balances are in today's dollars (the dollars of each period's first month), across every historical period; a period that ran out counts as $0. ★ marks the best allocation, ○ yours. Hover for numbers, click to select.</p>
+              <p class="opt-note opt-flat-note hidden" id="opt-flat-note"></p>
+            </div>
+            <div class="results-canvas-card opt-scatter-card">
+              <h3 class="opt-panel-title">Safe withdrawal rate vs ending balance</h3>
+              <p class="opt-panel-sub" id="opt-scatter-sub"></p>
+              <canvas id="opt-scatter" class="opt-canvas"></canvas>
+              <div class="chart-tooltip hidden" id="opt-scatter-tooltip"></div>
+              <p class="opt-note">Each dot is one allocation, colored by its mix: <span class="mix-key"><span class="data-swatch data-stock"></span>stocks</span> <span class="mix-key"><span class="data-swatch data-bond"></span>bonds</span> <span class="mix-key"><span class="data-swatch data-inflation"></span>inflation-adjusted bonds</span>, blended by weight. The line is the frontier: for every mix on it, no other mix had both a higher safe withdrawal rate and a higher ending balance. Mixes below it give up one without gaining the other.</p>
             </div>
             <div class="opt-side">
               <div class="opt-panel" id="opt-selected"></div>
               <div class="opt-panel">
                 <h3 class="opt-panel-title">Top allocations</h3>
-                <p class="opt-panel-sub">Ranked by safe withdrawal rate, then by success at your spending.</p>
+                <p class="opt-panel-sub">Ranked by safe withdrawal rate, then by success at your spending. "Median end" is the median ending balance at that mix's own rate, in today's dollars.</p>
                 <table class="opt-table" id="opt-top"></table>
               </div>
             </div>

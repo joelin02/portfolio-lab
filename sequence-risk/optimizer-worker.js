@@ -14,5 +14,5 @@ self.onmessage = (e) => {
       self.postMessage({ type: 'progress', done });
     }
   });
-  self.postMessage({ type: 'done', from, ...result }, [result.swr.buffer, result.worst.buffer, result.survived.buffer]);
+  self.postMessage({ type: 'done', from, ...result }, [result.swr.buffer, result.worst.buffer, result.survived.buffer, result.ends.buffer]);
 };

@@ -1491,3 +1491,71 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Optimizer map controls, ending balances and the frontier chart */
+#view-seq .opt-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+#view-seq .opt-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+#view-seq .opt-control-label {
+  min-width: 158px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+#view-seq .opt-control-row.disabled .seg {
+  opacity: 0.45;
+}
+#view-seq .opt-flat-note {
+  color: var(--warn, #fdd663);
+}
+#view-seq .opt-scatter-card {
+  position: relative;
+}
+#view-seq .opt-scatter-card .opt-panel-title {
+  margin: 4px 8px 2px;
+}
+#view-seq .opt-scatter-card .opt-panel-sub {
+  margin: 0 8px 8px;
+}
+#view-seq .mix-key {
+  white-space: nowrap;
+}
+#view-seq .opt-ends {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 10px;
+  font-size: 12px;
+}
+#view-seq .opt-ends th {
+  text-align: right;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 3px 4px;
+}
+#view-seq .opt-ends th:first-child,
+#view-seq .opt-ends td:first-child {
+  text-align: left;
+}
+#view-seq .opt-ends td {
+  text-align: right;
+  padding: 3px 4px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .opt-ends tr.current td {
+  color: var(--accent);
+}
+@media (max-width: 600px) {
+  #view-seq .opt-control-label {
+    min-width: 0;
+    width: 100%;
+  }
+}
