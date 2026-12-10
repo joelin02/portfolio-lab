@@ -363,7 +363,7 @@
             <div class="returns-grid" id="returns-grid"></div>
             <div class="returns-slider-row">
               <label for="returns-years" class="returns-slider-label">Holding period <strong id="returns-years-value">1 year</strong></label>
-              <input type="range" id="returns-years" min="1" max="30" step="1" value="1" aria-describedby="returns-years-value">
+              <input type="range" id="returns-years" min="0" max="40" step="1" value="11" aria-describedby="returns-years-value">
               <div class="returns-slider-ticks" id="returns-years-ticks" aria-hidden="true"></div>
             </div>
             <div class="returns-axis-controls">
@@ -371,6 +371,11 @@
               <div class="seg" role="radiogroup" aria-label="Return axis range">
                 <label><input type="radio" name="returns-xmode" value="fixed" checked><span>Same for every period</span></label>
                 <label><input type="radio" name="returns-xmode" value="fit"><span>Fit each period</span></label>
+              </div>
+              <div class="returns-dual" aria-label="Return axis range">
+                <div class="returns-dual-track"><div class="returns-dual-fill" id="returns-range-fill"></div></div>
+                <input type="range" id="returns-lo" step="1" aria-label="Axis minimum">
+                <input type="range" id="returns-hi" step="1" aria-label="Axis maximum">
               </div>
               <span class="returns-range" id="returns-range">
                 from <input type="number" id="returns-xmin" step="5" aria-label="Axis minimum, percent">%

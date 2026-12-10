@@ -859,10 +859,11 @@
   // monthly timeline (not just the retirement-length cycles), so the
   // distributions describe the loaded data itself. Real = the asset's growth
   // divided by inflation's growth over the same window. One period is shown
-  // at a time, picked with a 1–30 year slider; by default the return axis
-  // stays put as the slider moves, so the shapes can be compared directly.
-  const HIST_BIN_COUNT = 50;
-  const RETURNS_MAX_YEARS = 30;
+  // at a time, picked with a slider (1–11 months in monthly steps, then 1–30
+  // years in yearly steps); by default the return axis stays put as the
+  // slider moves, so the shapes can be compared directly.
+  const PERIOD_STOPS = d3.range(1, 12).concat(d3.range(1, 31).map((y) => y * 12));
+  const periodLabel = (m) => (m < 12 ? `${m} month${m === 1 ? '' : 's'}` : `${m / 12} year${m === 12 ? '' : 's'}`);
 
   const returnsGridEl = document.getElementById('returns-grid');
   const returnsSubtitleEl = document.getElementById('returns-subtitle');
@@ -874,6 +875,9 @@
   const returnsXmax = document.getElementById('returns-xmax');
   const returnsXreset = document.getElementById('returns-xreset');
   const returnsRangeEl = document.getElementById('returns-range');
+  const returnsLoSlider = document.getElementById('returns-lo');
+  const returnsHiSlider = document.getElementById('returns-hi');
+  const returnsRangeFill = document.getElementById('returns-range-fill');
   const returnsYfixed = document.getElementById('returns-yfixed');
 
   // The bar whose periods are listed under the chart, kept as plain values
@@ -883,7 +887,7 @@
   let selectedReturnBin = null;
   // Rolling returns for every period, per run and annualize setting.
   let returnsCache = null;
-  // A range the user typed in (fractions), or null for the default.
+  // A range the user set (fractions), or null for the default.
   let returnsCustomRange = null;
 
   function redrawReturns({ keepSelection = false } = {}) {
@@ -898,6 +902,18 @@
   returnsYearsInput.addEventListener('input', () => redrawReturns());
   document.querySelectorAll('input[name="returns-xmode"]').forEach((el) => el.addEventListener('change', () => redrawReturns()));
   returnsYfixed.addEventListener('change', () => redrawReturns());
+  // Two-thumb range slider for the axis; the thumbs can't cross.
+  [returnsLoSlider, returnsHiSlider].forEach((el) => el.addEventListener('input', () => {
+    let lo = +returnsLoSlider.value, hi = +returnsHiSlider.value;
+    const gap = 2;
+    if (hi - lo < gap) {
+      if (el === returnsLoSlider) lo = hi - gap; else hi = lo + gap;
+      returnsLoSlider.value = lo;
+      returnsHiSlider.value = hi;
+    }
+    returnsCustomRange = [lo / 100, hi / 100];
+    redrawReturns();
+  }));
   [returnsXmin, returnsXmax].forEach((el) => el.addEventListener('change', () => {
     const lo = parseFloat(returnsXmin.value);
     const hi = parseFloat(returnsXmax.value);
@@ -927,25 +943,29 @@
     if (returnsCache && returnsCache.timeline === timeline && returnsCache.annualize === annualize) return returnsCache;
     const { stockPrices, bondPrices, inflPrices } = timeline;
     // Keep at least 12 windows in the longest period offered.
-    const maxYears = Math.max(1, Math.min(RETURNS_MAX_YEARS, Math.floor((stockPrices.length - 13) / 12)));
-    const byYears = [];
-    for (let y = 1; y <= maxYears; y++) {
-      byYears[y] = {
-        stock: rollingRealReturns(stockPrices, inflPrices, y * 12, annualize),
-        bond: rollingRealReturns(bondPrices, inflPrices, y * 12, annualize),
+    const stops = PERIOD_STOPS.filter((m) => m <= stockPrices.length - 13);
+    if (!stops.length) stops.push(1);
+    const byMonths = {};
+    for (const m of stops) {
+      byMonths[m] = {
+        stock: rollingRealReturns(stockPrices, inflPrices, m, annualize),
+        bond: rollingRealReturns(bondPrices, inflPrices, m, annualize),
       };
     }
-    // Default fixed axis: wide enough for every period, so nothing falls off.
+    // Default axis: the middle 98% of 1-year returns (or of every period's
+    // total returns when not annualized), rounded out to 10 points. That's
+    // tight enough to see long periods' shapes; the rare extremes beyond it
+    // are counted in the end bars. The slider can widen it to every value.
+    const pool = annualize
+      ? (byMonths[12] || byMonths[stops[stops.length - 1]]).stock.concat((byMonths[12] || byMonths[stops[stops.length - 1]]).bond)
+      : stops.flatMap((m) => byMonths[m].stock.concat(byMonths[m].bond));
+    const sorted = Float64Array.from(pool).sort();
+    const r10 = (v, f) => f(v * 10) / 10;
+    const defaultRange = [Math.min(0, r10(d3.quantileSorted(sorted, 0.01), Math.floor)), Math.max(0.1, r10(d3.quantileSorted(sorted, 0.99), Math.ceil))];
     let lo = 0, hi = 0;
-    for (let y = 1; y <= maxYears; y++) {
-      for (const v of byYears[y].stock.concat(byYears[y].bond)) {
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
-    }
-    const step = (hi - lo) > 2 ? 0.5 : 0.1; // round to 50% or 10%
-    const defaultRange = [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
-    returnsCache = { timeline, annualize, maxYears, byYears, defaultRange };
+    for (const m of stops) for (const v of byMonths[m].stock.concat(byMonths[m].bond)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    const fullRange = [r10(lo, Math.floor), r10(hi, Math.ceil)];
+    returnsCache = { timeline, annualize, stops, byMonths, defaultRange, fullRange };
     return returnsCache;
   }
 
@@ -973,30 +993,33 @@
     const { keys } = timeline;
     const annualize = returnsAnnualizeToggle.checked;
     const data = returnsFor(timeline, annualize);
-    returnsYearsInput.max = data.maxYears;
-    const years = Math.min(data.maxYears, Math.max(1, +returnsYearsInput.value || 1));
-    returnsYearsInput.value = years;
-    const h = { months: years * 12, label: `${years} year${years === 1 ? '' : 's'}` };
+    const last = data.stops.length - 1;
+    returnsYearsInput.max = last;
+    const idx = Math.min(last, Math.max(0, Math.round(+returnsYearsInput.value) || 0));
+    returnsYearsInput.value = idx;
+    const months = data.stops[idx];
+    const h = { months, label: periodLabel(months) };
     returnsYearsValue.textContent = h.label;
     // Tick labels placed at their slider positions (the thumb travels the
     // track minus its own width, hence the side margins in the CSS).
-    const ticks = [1, 5, 10, 15, 20, 25, 30].filter((v) => v <= data.maxYears);
-    if (ticks[ticks.length - 1] !== data.maxYears) ticks.push(data.maxYears);
+    const ticks = [1, 6, 12, 60, 120, 180, 240, 300, 360].filter((m) => data.stops.includes(m));
+    if (ticks[ticks.length - 1] !== data.stops[last]) ticks.push(data.stops[last]);
+    const tickText = (m) => (m < 12 ? `${m} mo` : m === 12 ? '1 yr' : m === data.stops[last] ? `${m / 12} yrs` : `${m / 12}`);
     document.getElementById('returns-years-ticks').innerHTML = ticks
-      .map((v) => `<span style="left:${data.maxYears > 1 ? ((v - 1) / (data.maxYears - 1)) * 100 : 0}%">${v}${v === data.maxYears ? ' yrs' : ''}</span>`).join('');
+      .map((m) => `<span style="left:${last ? (data.stops.indexOf(m) / last) * 100 : 0}%">${tickText(m)}</span>`).join('');
     const fixedX = document.querySelector('input[name="returns-xmode"]:checked').value === 'fixed';
     const kind = annualize && h.months > 12 ? 'annualized' : 'total';
 
     returnsSubtitleEl.textContent =
       `Every rolling window from ${formatMonthKey(keys[0])} to ${formatMonthKey(keys[keys.length - 1])}, after inflation. ` +
       (annualize
-        ? 'Periods longer than 1 year show the annualized return per year.'
+        ? 'Periods of 1 year or less show the total return; longer ones show the annualized return per year.'
         : 'Each window shows its total return over the whole period.') +
       ' Drag the slider to change the holding period. Dashed line = median, solid line = 0%. Windows overlap, so neighboring ones share most of their months.';
     returnsTooltip.classList.add('hidden');
     returnsGridEl.innerHTML = '';
 
-    const { stock: stockVals, bond: bondVals } = data.byYears[years];
+    const { stock: stockVals, bond: bondVals } = data.byMonths[months];
 
     let domain;
     if (fixedX) {
@@ -1006,7 +1029,16 @@
       domain = x.domain();
     }
     returnsRangeEl.classList.toggle('disabled', !fixedX);
-    returnsXmin.disabled = returnsXmax.disabled = !fixedX;
+    returnsXmin.disabled = returnsXmax.disabled = returnsLoSlider.disabled = returnsHiSlider.disabled = !fixedX;
+    // Range slider spans every value of every period (and the current axis).
+    const sMin = Math.round(Math.min(data.fullRange[0], domain[0]) * 100);
+    const sMax = Math.round(Math.max(data.fullRange[1], domain[1]) * 100);
+    for (const el of [returnsLoSlider, returnsHiSlider]) { el.min = sMin; el.max = sMax; }
+    returnsLoSlider.value = Math.round(domain[0] * 100);
+    returnsHiSlider.value = Math.round(domain[1] * 100);
+    const pct = (v) => ((v - sMin) / (sMax - sMin)) * 100;
+    returnsRangeFill.style.left = `${pct(+returnsLoSlider.value)}%`;
+    returnsRangeFill.style.right = `${100 - pct(+returnsHiSlider.value)}%`;
     returnsXreset.disabled = !fixedX || !returnsCustomRange;
     // Show the axis in use (when fitting, the fitted range, for reference).
     if (document.activeElement !== returnsXmin) returnsXmin.value = +(domain[0] * 100).toFixed(1);
@@ -1025,12 +1057,12 @@
     const barH = fixedY ? (b, n) => b.length / n / (step * 100) : (b, n) => b.length / n;
     let yMax = 0;
     if (fixedY) {
-      for (let y = 1; y <= data.maxYears; y++) {
-        const d = data.byYears[y];
+      for (const m of data.stops) {
+        const d = data.byMonths[m];
         const st = binStep(d.stock.concat(d.bond));
         for (const vals of [d.stock, d.bond]) {
-          const m = d3.max(binReturns(vals, domain, st), (b) => b.length) / vals.length / (st * 100);
-          if (m > yMax) yMax = m;
+          const mx = d3.max(binReturns(vals, domain, st), (b) => b.length) / vals.length / (st * 100);
+          if (mx > yMax) yMax = mx;
         }
       }
     } else {
@@ -1067,7 +1099,7 @@
       card.innerHTML = `
         <div class="returns-card-header">
           <span class="data-swatch ${s.cls}"></span><span class="returns-card-name">${s.name}</span>
-          <span class="returns-card-stats">median ${formatReturnPct(median)} · ${negShare > 0 && negShare < 0.01 ? (negShare * 100).toFixed(1) : (negShare * 100).toFixed(0)}% below 0 · range ${formatReturnPct(sorted[0], 0)} to ${formatReturnPct(sorted[sorted.length - 1], 0)}${outside ? ` · <span class="returns-outside">${outside.toLocaleString()} beyond the axis, counted in the end bars</span>` : ''}</span>
+          <span class="returns-card-stats">median ${formatReturnPct(median)} · ${negShare > 0 && negShare < 0.01 ? (negShare * 100).toFixed(1) : (negShare * 100).toFixed(0)}% below 0 · range ${formatReturnPct(sorted[0], 0)} to ${formatReturnPct(sorted[sorted.length - 1], 0)}${outside ? ` · <span class="returns-outside" title="Windows beyond the return axis are counted in the first or last bar">${outside.toLocaleString()} off-axis, in end bars</span>` : ''}</span>
         </div>`;
       pair.appendChild(card);
       drawHistogram(card, s, x, yMax, median, h, { keys, kind, detail, x, barH, fixedY });
