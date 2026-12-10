@@ -1716,3 +1716,67 @@
   display: inline-block;
   margin-right: 6px;
 }
+
+/* Live spending slider above the backtest chart */
+#view-seq .spend-slider-row {
+  padding: 4px 8px 14px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+#view-seq .spend-slider-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 6px;
+}
+#view-seq .spend-slider-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+#view-seq .spend-slider-label strong {
+  color: var(--text-primary);
+  font-size: 16px;
+  margin: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+#view-seq #spend-slider-rate,
+#view-seq .spend-slider-success {
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .spend-slider-success {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+#view-seq .spend-slider-success strong {
+  color: var(--text-primary);
+}
+#view-seq .spend-slider-success strong.good { color: #90e58c; }
+#view-seq .spend-slider-success strong.bad { color: #ffa9af; }
+#view-seq #spend-slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--series-stock);
+  cursor: pointer;
+}
+#view-seq .spend-slider-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+#view-seq .spend-slider-max input {
+  width: 48px;
+  margin: 0 3px;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}

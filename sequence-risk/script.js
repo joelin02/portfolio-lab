@@ -772,7 +772,7 @@
       cycles.push({ startIdx: s, startKey: timeline.keys[s], failedKey, ...result });
     }
 
-    return { cycles, cycleMonths, numCycles, timeline: fullTimeline };
+    return { cycles, cycleMonths, numCycles, timeline: fullTimeline, rawTimeline: timeline };
   }
 
   // Adds the synthetic inflation-adjusted bond to a timeline: inflation
@@ -795,7 +795,10 @@
     return { ...timeline, synthReturns, synthPrices };
   }
 
-  function renderResults(run, config) {
+  // live: a spending-slider rerun. It keeps the open month-by-month table
+  // (refilled for the same start date) and skips the return histograms,
+  // which don't depend on spending.
+  function renderResults(run, config, { live = false } = {}) {
     const { cycles, numCycles } = run;
     const endingBalances = cycles.map((c) => c.endingBalance);
     const numFailed = cycles.filter((c) => c.failed).length;
@@ -829,11 +832,106 @@
     lastRunYears = config.years;
     lastRunTimeline = run.timeline;
     lastRunConfig = config;
+    lastRunTimelineRaw = run.rawTimeline;
+    updateSpendSlider(config, successRate, { live });
+    if (live) {
+      if (pinnedCycle) {
+        const collapsed = cycleDetailSection.classList.contains('collapsed');
+        const pinnedStartIdx = pinnedCycle.startIdx;
+        pinnedCycle = null; // so the redraw below doesn't paint the old line
+        drawResultsChart(cycles, config.years);
+        pinCycle(cycles[pinnedStartIdx]);
+        if (collapsed) setCollapsed(cycleDetailSection, true);
+      } else {
+        drawResultsChart(cycles, config.years);
+      }
+      return;
+    }
     unpinCycle();
     drawResultsChart(cycles, config.years);
     selectedReturnBin = null; // a new run means new bins
     drawReturnHistograms(run.timeline);
   }
+
+  // ---------------------------------------------------------------------
+  // Live spending slider
+  // ---------------------------------------------------------------------
+
+  // Reruns the whole backtest as the slider moves: every rolling period is
+  // re-simulated (a few milliseconds even on the 1790+ data), so nothing
+  // is precomputed. The slider works in withdrawal rate (% of the starting
+  // portfolio); its top end is the number box next to it, and it widens
+  // itself to fit any spending typed into the form.
+  const spendSlider = document.getElementById('spend-slider');
+  const spendSliderMax = document.getElementById('spend-slider-max');
+  const spendDollarsEl = document.getElementById('spend-slider-dollars');
+  const spendRateEl = document.getElementById('spend-slider-rate');
+  const spendSuccessEl = document.getElementById('spend-slider-success');
+  let lastRunTimelineRaw = null;
+  let spendFrame = 0;
+  // While a pointer drags the slider: the axis range so far, which only
+  // ever grows, so the lines visibly move instead of the axis refitting
+  // under them. Cleared (and the chart refit) on release.
+  let dragExtents = null;
+
+  function chartExtents(cycles) {
+    const e = trajectoryExtents(cycles);
+    if (!dragExtents) return e;
+    dragExtents = {
+      yMin: Math.min(dragExtents.yMin, e.yMin),
+      yMax: Math.max(dragExtents.yMax, e.yMax),
+      floor: Math.min(dragExtents.floor, e.floor),
+    };
+    return dragExtents;
+  }
+
+  function updateSpendSlider(config, successRate, { live }) {
+    const rate = config.initialPortfolio > 0 ? (config.annualSpending / config.initialPortfolio) * 100 : 0;
+    if (!live) {
+      const max = Math.max(Number(spendSliderMax.value) || 10, Math.ceil(rate));
+      spendSliderMax.value = max;
+      spendSlider.max = max;
+      spendSlider.value = rate;
+    }
+    spendDollarsEl.textContent = `${formatDollars(config.annualSpending)}/yr`;
+    spendRateEl.textContent = `(${rate.toFixed(2)}% of ${formatDollarsCompact(config.initialPortfolio)})`;
+    const cls = successRate >= 80 ? 'good' : successRate < 50 ? 'bad' : '';
+    spendSuccessEl.innerHTML = `Success rate <strong class="${cls}">${successRate.toFixed(1)}%</strong>`;
+  }
+
+  function rerunAtSliderSpending() {
+    spendFrame = 0;
+    if (!lastRunConfig || !lastRunTimelineRaw) return;
+    const spending = Math.round((Number(spendSlider.value) / 100) * lastRunConfig.initialPortfolio);
+    const config = { ...lastRunConfig, annualSpending: spending };
+    spendingInput.value = spending; // so the form and a later Run match what's shown
+    const run = runAllCycles(lastRunTimelineRaw, config);
+    if (!run.error) renderResults(run, config, { live: true });
+  }
+
+  spendSlider.addEventListener('input', () => {
+    if (!spendFrame) spendFrame = requestAnimationFrame(rerunAtSliderSpending);
+  });
+  spendSlider.addEventListener('pointerdown', () => {
+    if (lastRunCycles) dragExtents = trajectoryExtents(lastRunCycles);
+  });
+  const endDrag = () => {
+    if (!dragExtents) return;
+    dragExtents = null;
+    if (spendFrame) cancelAnimationFrame(spendFrame);
+    rerunAtSliderSpending(); // final value, axis refit
+  };
+  spendSlider.addEventListener('change', endDrag);
+  window.addEventListener('pointerup', endDrag);
+  spendSliderMax.addEventListener('change', () => {
+    const max = Math.min(100, Math.max(1, Number(spendSliderMax.value) || 10));
+    spendSliderMax.value = max;
+    spendSlider.max = max;
+    if (Number(spendSlider.value) > max) {
+      spendSlider.value = max;
+      rerunAtSliderSpending();
+    }
+  });
 
   // One sentence on the spending rule and any extra income, shared with
   // the optimizer's summary.
@@ -1442,13 +1540,27 @@
   // linear or log mode — isolating the one real difference between the two
   // (how a dollar value maps to a vertical position) so drawResultsChart
   // and drawCycleDensity don't need to know which mode is active.
-  function buildYMapper(cycles, useLog) {
+  // The value range every trajectory covers: lowest, highest, and lowest
+  // positive balance (the log-mode floor). Kept apart from the mapper so a
+  // spending-slider drag can hold the axis (see chartExtents).
+  function trajectoryExtents(cycles) {
     let yMin = 0;
     let yMax = 0;
-    cycles.forEach((c) => c.trajectory.forEach((v) => {
-      if (v < yMin) yMin = v;
-      if (v > yMax) yMax = v;
-    }));
+    let floor = Infinity;
+    for (const c of cycles) {
+      const t = c.trajectory;
+      for (let i = 0; i < t.length; i++) {
+        const v = t[i];
+        if (v < yMin) yMin = v;
+        if (v > yMax) yMax = v;
+        if (v > 0 && v < floor) floor = v;
+      }
+    }
+    return { yMin, yMax, floor };
+  }
+
+  function buildYMapper(cycles, useLog, extents = trajectoryExtents(cycles)) {
+    const { yMin, yMax } = extents;
 
     if (!useLog) {
       const pad = (yMax - yMin) * 0.05 || 1;
@@ -1472,10 +1584,7 @@
     // They're clamped to the smallest positive balance seen anywhere in
     // the data, so a failed cycle's negative dip still shows — flattened
     // into the bottom row — instead of silently vanishing.
-    let floor = Infinity;
-    cycles.forEach((c) => c.trajectory.forEach((v) => {
-      if (v > 0 && v < floor) floor = v;
-    }));
+    let floor = extents.floor;
     if (!isFinite(floor)) floor = 1; // degenerate case: every cycle started at/below $0
     const hi = Math.max(yMax * 1.05, floor * 10);
     const logLo = Math.log10(floor);
@@ -1539,7 +1648,7 @@
     if (innerWidth <= 0 || innerHeight <= 0) return;
 
     const useLog = chartLogToggle.checked;
-    const mapper = buildYMapper(cycles, useLog);
+    const mapper = buildYMapper(cycles, useLog, chartExtents(cycles));
     const xForMonth = (m) => margin.left + (m / (cycles[0].trajectory.length - 1)) * innerWidth;
     const yForValue = (v) => margin.top + innerHeight - mapper.toUnit(v) * innerHeight;
 

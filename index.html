@@ -307,6 +307,18 @@
           <h2 class="section-title">3. Results</h2>
           <div class="results-stats" id="results-stats"></div>
           <div class="results-canvas-card">
+            <div class="spend-slider-row">
+              <div class="spend-slider-head">
+                <label for="spend-slider" class="spend-slider-label">Annual spending <strong id="spend-slider-dollars"></strong> <span id="spend-slider-rate"></span></label>
+                <span class="spend-slider-success" id="spend-slider-success"></span>
+              </div>
+              <input type="range" id="spend-slider" min="0" max="10" step="0.05" value="4">
+              <div class="spend-slider-foot">
+                <span>0%</span>
+                <span class="spend-slider-hint">Drag to rerun the backtest live. While you drag, the vertical axis only grows; it refits when you let go.</span>
+                <label class="spend-slider-max">up to <input type="number" id="spend-slider-max" min="1" max="100" step="1" value="10">% of the starting portfolio</label>
+              </div>
+            </div>
             <div class="chart-controls">
               <label class="toggle">
                 <input type="checkbox" id="chart-log-toggle">
