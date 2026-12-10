@@ -929,7 +929,7 @@
     const out = [];
     for (let i = 0; i + months < prices.length; i++) {
       const growth = (prices[i + months] / prices[i]) / (inflPrices[i + months] / inflPrices[i]);
-      out.push(annualize && months > 12 ? Math.pow(growth, 12 / months) - 1 : growth - 1);
+      out.push(annualize ? Math.pow(growth, 12 / months) - 1 : growth - 1);
     }
     return out;
   }
@@ -963,19 +963,21 @@
     const r10 = (v, f) => f(v * 10) / 10;
     const defaultRange = [Math.min(0, r10(d3.quantileSorted(sorted, 0.01), Math.floor)), Math.max(0.1, r10(d3.quantileSorted(sorted, 0.99), Math.ceil))];
     let lo = 0, hi = 0;
-    for (const m of stops) for (const v of byMonths[m].stock.concat(byMonths[m].bond)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    // The range slider spans the 1-year extremes (annualized monthly returns
+    // reach well over +1,000%, which would make the slider too coarse to use);
+    // wider ranges can still be typed in.
+    for (const v of pool) { if (v < lo) lo = v; if (v > hi) hi = v; }
     const fullRange = [r10(lo, Math.floor), r10(hi, Math.ceil)];
     returnsCache = { timeline, annualize, stops, byMonths, defaultRange, fullRange };
     return returnsCache;
   }
 
-  // Bar width follows the spread of the period shown (about 45 bars across
-  // it), snapped to a round width and lined up on 0%, so a 30-year period
-  // isn't squeezed into two or three bars on an axis sized for 1-year swings.
+  // One bar width for every holding period, so shapes compare directly as the
+  // slider moves: about 80 bars across the axis, snapped to a round width.
+  // It changes only when the axis range does.
   const BIN_STEPS = [0.0025, 0.005, 0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10];
-  function binStep(vals) {
-    const [lo, hi] = d3.extent(vals);
-    const raw = (hi - lo) / 45;
+  function binStep([lo, hi]) {
+    const raw = (hi - lo) / 80;
     return BIN_STEPS.find((st) => st >= raw) || BIN_STEPS[BIN_STEPS.length - 1];
   }
 
@@ -1008,15 +1010,19 @@
     document.getElementById('returns-years-ticks').innerHTML = ticks
       .map((m) => `<span style="left:${last ? (data.stops.indexOf(m) / last) * 100 : 0}%">${tickText(m)}</span>`).join('');
     const fixedX = document.querySelector('input[name="returns-xmode"]:checked').value === 'fixed';
-    const kind = annualize && h.months > 12 ? 'annualized' : 'total';
+    const kind = annualize ? 'annualized' : 'total';
 
     returnsSubtitleEl.textContent =
       `Every rolling window from ${formatMonthKey(keys[0])} to ${formatMonthKey(keys[keys.length - 1])}, after inflation. ` +
       (annualize
-        ? 'Periods of 1 year or less show the total return; longer ones show the annualized return per year.'
+        ? 'Every period shows its annualized return per year (short periods swing widely once annualized).'
         : 'Each window shows its total return over the whole period.') +
       ' Drag the slider to change the holding period. Dashed line = median, solid line = 0%. Windows overlap, so neighboring ones share most of their months.';
     returnsTooltip.classList.add('hidden');
+    // Hold the current height while rebuilding: the charts measure their width
+    // midway, and that layout would otherwise briefly shorten the page, which
+    // makes Safari pull the scroll position (and the slider) around.
+    returnsGridEl.style.minHeight = `${returnsGridEl.offsetHeight}px`;
     returnsGridEl.innerHTML = '';
 
     const { stock: stockVals, bond: bondVals } = data.byMonths[months];
@@ -1045,23 +1051,20 @@
     if (document.activeElement !== returnsXmax) returnsXmax.value = +(domain[1] * 100).toFixed(1);
     const x = d3.scaleLinear().domain(domain);
 
-    const step = binStep(stockVals.concat(bondVals));
+    const step = binStep(domain);
     const stockBins = binReturns(stockVals, domain, step);
     const bondBins = binReturns(bondVals, domain, step);
     // Bar height is the share of windows in the bar, so periods with
-    // different window counts compare fairly. With the height scale held
-    // fixed it becomes the share per 1 point of return instead, because bar
-    // widths differ between periods; the top is then the tallest bar of
-    // any period, so neither axis moves as the slider does.
+    // different window counts compare fairly. Optionally the top of the
+    // scale is the tallest bar of any period, so it doesn't move either.
     const fixedY = fixedX && returnsYfixed.checked;
-    const barH = fixedY ? (b, n) => b.length / n / (step * 100) : (b, n) => b.length / n;
+    const barH = (b, n) => b.length / n;
     let yMax = 0;
     if (fixedY) {
       for (const m of data.stops) {
         const d = data.byMonths[m];
-        const st = binStep(d.stock.concat(d.bond));
         for (const vals of [d.stock, d.bond]) {
-          const mx = d3.max(binReturns(vals, domain, st), (b) => b.length) / vals.length / (st * 100);
+          const mx = d3.max(binReturns(vals, domain, step), (b) => b.length) / vals.length;
           if (mx > yMax) yMax = mx;
         }
       }
@@ -1069,8 +1072,7 @@
       yMax = Math.max(d3.max(stockBins, (b) => b.length) / stockVals.length, d3.max(bondBins, (b) => b.length) / bondVals.length);
     }
     returnsYfixed.disabled = !fixedX;
-    const stepText = `${+(step * 100).toFixed(2)}%`;
-    const heightText = fixedY ? `bar height = share of windows per 1 point of return (bars are ${stepText} wide)` : `bar height = share of windows (bars are ${stepText} wide)`;
+    const heightText = `bar height = share of windows · bars ${+(step * 100).toFixed(2)}% wide`;
 
     const row = document.createElement('div');
     row.className = 'returns-row';
@@ -1104,6 +1106,7 @@
       pair.appendChild(card);
       drawHistogram(card, s, x, yMax, median, h, { keys, kind, detail, x, barH, fixedY });
     });
+    returnsGridEl.style.minHeight = '';
   }
 
   // End bars also hold any windows beyond the axis.
