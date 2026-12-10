@@ -957,10 +957,10 @@
   // monthly timeline (not just the retirement-length cycles), so the
   // distributions describe the loaded data itself. Real = the asset's growth
   // divided by inflation's growth over the same window. One period is shown
-  // at a time, picked with a slider (1–11 months in monthly steps, then 1–30
+  // at a time, picked with a slider (1–11 months in monthly steps, then 1–50
   // years in yearly steps); by default the return axis stays put as the
   // slider moves, so the shapes can be compared directly.
-  const PERIOD_STOPS = d3.range(1, 12).concat(d3.range(1, 31).map((y) => y * 12));
+  const PERIOD_STOPS = d3.range(1, 12).concat(d3.range(1, 51).map((y) => y * 12));
   const periodLabel = (m) => (m < 12 ? `${m} month${m === 1 ? '' : 's'}` : `${m / 12} year${m === 12 ? '' : 's'}`);
 
   const returnsGridEl = document.getElementById('returns-grid');
@@ -1102,7 +1102,7 @@
     returnsYearsValue.textContent = h.label;
     // Tick labels placed at their slider positions (the thumb travels the
     // track minus its own width, hence the side margins in the CSS).
-    const ticks = [1, 6, 12, 60, 120, 180, 240, 300, 360].filter((m) => data.stops.includes(m));
+    const ticks = [1, 6, 12].concat(d3.range(60, 601, 60)).filter((m) => data.stops.includes(m));
     if (ticks[ticks.length - 1] !== data.stops[last]) ticks.push(data.stops[last]);
     const tickText = (m) => (m < 12 ? `${m} mo` : m === 12 ? '1 yr' : m === data.stops[last] ? `${m / 12} yrs` : `${m / 12}`);
     document.getElementById('returns-years-ticks').innerHTML = ticks
