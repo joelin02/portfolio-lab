@@ -855,36 +855,58 @@
   // Real return histograms
   // ---------------------------------------------------------------------
 
-  // Every rolling window of each horizon over the full common monthly
-  // timeline (not just the retirement-length cycles), so the distributions
-  // describe the loaded data itself. Real = the asset's growth divided by
-  // inflation's growth over the same window.
-  const RETURN_HORIZONS = [
-    { months: 1, label: '1 month' },
-    { months: 3, label: '3 months' },
-    { months: 12, label: '1 year' },
-    { months: 24, label: '2 years' },
-    { months: 60, label: '5 years' },
-    { months: 120, label: '10 years' },
-    { months: 180, label: '15 years' },
-    { months: 240, label: '20 years' },
-    { months: 360, label: '30 years' },
-  ];
-  const HIST_BIN_COUNT = 40;
+  // Every rolling window of the chosen holding period over the full common
+  // monthly timeline (not just the retirement-length cycles), so the
+  // distributions describe the loaded data itself. Real = the asset's growth
+  // divided by inflation's growth over the same window. One period is shown
+  // at a time, picked with a 1–30 year slider; by default the return axis
+  // stays put as the slider moves, so the shapes can be compared directly.
+  const HIST_BIN_COUNT = 50;
+  const RETURNS_MAX_YEARS = 30;
 
   const returnsGridEl = document.getElementById('returns-grid');
   const returnsSubtitleEl = document.getElementById('returns-subtitle');
   const returnsTooltip = document.getElementById('returns-tooltip');
   const returnsAnnualizeToggle = document.getElementById('returns-annualize');
+  const returnsYearsInput = document.getElementById('returns-years');
+  const returnsYearsValue = document.getElementById('returns-years-value');
+  const returnsXmin = document.getElementById('returns-xmin');
+  const returnsXmax = document.getElementById('returns-xmax');
+  const returnsXreset = document.getElementById('returns-xreset');
+  const returnsRangeEl = document.getElementById('returns-range');
+  const returnsYfixed = document.getElementById('returns-yfixed');
 
-  // The bar whose periods are listed under its row, kept as plain values
+  // The bar whose periods are listed under the chart, kept as plain values
   // ({ months, seriesName, binIndex }) so a resize redraw can reopen it.
-  // Bins depend on the annualize setting, so flipping that clears it.
+  // Bins change with the period, axis and annualize setting, so changing
+  // any of those clears it.
   let selectedReturnBin = null;
+  // Rolling returns for every period, per run and annualize setting.
+  let returnsCache = null;
+  // A range the user typed in (fractions), or null for the default.
+  let returnsCustomRange = null;
+
+  function redrawReturns({ keepSelection = false } = {}) {
+    if (!keepSelection) selectedReturnBin = null;
+    if (lastRunTimeline) drawReturnHistograms(lastRunTimeline);
+  }
 
   returnsAnnualizeToggle.addEventListener('change', () => {
-    selectedReturnBin = null;
-    if (lastRunTimeline) drawReturnHistograms(lastRunTimeline);
+    returnsCustomRange = null; // total and annualized returns need very different ranges
+    redrawReturns();
+  });
+  returnsYearsInput.addEventListener('input', () => redrawReturns());
+  document.querySelectorAll('input[name="returns-xmode"]').forEach((el) => el.addEventListener('change', () => redrawReturns()));
+  returnsYfixed.addEventListener('change', () => redrawReturns());
+  [returnsXmin, returnsXmax].forEach((el) => el.addEventListener('change', () => {
+    const lo = parseFloat(returnsXmin.value);
+    const hi = parseFloat(returnsXmax.value);
+    if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) returnsCustomRange = [lo / 100, hi / 100];
+    redrawReturns();
+  }));
+  returnsXreset.addEventListener('click', () => {
+    returnsCustomRange = null;
+    redrawReturns();
   });
 
   function rollingRealReturns(prices, inflPrices, months, annualize) {
@@ -901,77 +923,163 @@
     return `${v > 0 ? '+' : ''}${v.toFixed(digits)}%`;
   }
 
+  function returnsFor(timeline, annualize) {
+    if (returnsCache && returnsCache.timeline === timeline && returnsCache.annualize === annualize) return returnsCache;
+    const { stockPrices, bondPrices, inflPrices } = timeline;
+    // Keep at least 12 windows in the longest period offered.
+    const maxYears = Math.max(1, Math.min(RETURNS_MAX_YEARS, Math.floor((stockPrices.length - 13) / 12)));
+    const byYears = [];
+    for (let y = 1; y <= maxYears; y++) {
+      byYears[y] = {
+        stock: rollingRealReturns(stockPrices, inflPrices, y * 12, annualize),
+        bond: rollingRealReturns(bondPrices, inflPrices, y * 12, annualize),
+      };
+    }
+    // Default fixed axis: wide enough for every period, so nothing falls off.
+    let lo = 0, hi = 0;
+    for (let y = 1; y <= maxYears; y++) {
+      for (const v of byYears[y].stock.concat(byYears[y].bond)) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+    }
+    const step = (hi - lo) > 2 ? 0.5 : 0.1; // round to 50% or 10%
+    const defaultRange = [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
+    returnsCache = { timeline, annualize, maxYears, byYears, defaultRange };
+    return returnsCache;
+  }
+
+  // Bar width follows the spread of the period shown (about 45 bars across
+  // it), snapped to a round width and lined up on 0%, so a 30-year period
+  // isn't squeezed into two or three bars on an axis sized for 1-year swings.
+  const BIN_STEPS = [0.0025, 0.005, 0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10];
+  function binStep(vals) {
+    const [lo, hi] = d3.extent(vals);
+    const raw = (hi - lo) / 45;
+    return BIN_STEPS.find((st) => st >= raw) || BIN_STEPS[BIN_STEPS.length - 1];
+  }
+
+  // Bins by window index rather than value, so a clicked bar can name the
+  // exact start and end months of every window in it. Values beyond a fixed
+  // axis are counted in the end bars rather than dropped.
+  function binReturns(vals, domain, step) {
+    const [lo, hi] = domain;
+    const thresholds = [];
+    for (let k = Math.floor(lo / step) + 1; k * step < hi - 1e-9; k++) thresholds.push(+(k * step).toFixed(6));
+    return d3.bin().value((i) => Math.min(hi, Math.max(lo, vals[i]))).domain(domain).thresholds(thresholds)(d3.range(vals.length));
+  }
+
   function drawReturnHistograms(timeline) {
-    const { keys, stockPrices, bondPrices, inflPrices } = timeline;
+    const { keys } = timeline;
     const annualize = returnsAnnualizeToggle.checked;
+    const data = returnsFor(timeline, annualize);
+    returnsYearsInput.max = data.maxYears;
+    const years = Math.min(data.maxYears, Math.max(1, +returnsYearsInput.value || 1));
+    returnsYearsInput.value = years;
+    const h = { months: years * 12, label: `${years} year${years === 1 ? '' : 's'}` };
+    returnsYearsValue.textContent = h.label;
+    // Tick labels placed at their slider positions (the thumb travels the
+    // track minus its own width, hence the side margins in the CSS).
+    const ticks = [1, 5, 10, 15, 20, 25, 30].filter((v) => v <= data.maxYears);
+    if (ticks[ticks.length - 1] !== data.maxYears) ticks.push(data.maxYears);
+    document.getElementById('returns-years-ticks').innerHTML = ticks
+      .map((v) => `<span style="left:${data.maxYears > 1 ? ((v - 1) / (data.maxYears - 1)) * 100 : 0}%">${v}${v === data.maxYears ? ' yrs' : ''}</span>`).join('');
+    const fixedX = document.querySelector('input[name="returns-xmode"]:checked').value === 'fixed';
+    const kind = annualize && h.months > 12 ? 'annualized' : 'total';
+
     returnsSubtitleEl.textContent =
       `Every rolling window from ${formatMonthKey(keys[0])} to ${formatMonthKey(keys[keys.length - 1])}, after inflation. ` +
       (annualize
-        ? 'Windows of 1 year or less show the total return; longer windows show the annualized return per year.'
+        ? 'Periods longer than 1 year show the annualized return per year.'
         : 'Each window shows its total return over the whole period.') +
-      ' Dashed line = median, solid line = 0%. Windows overlap, so neighboring ones share most of their months.';
+      ' Drag the slider to change the holding period. Dashed line = median, solid line = 0%. Windows overlap, so neighboring ones share most of their months.';
     returnsTooltip.classList.add('hidden');
     returnsGridEl.innerHTML = '';
 
-    RETURN_HORIZONS.forEach((h) => {
-      const row = document.createElement('div');
-      row.className = 'returns-row';
-      const stockVals = rollingRealReturns(stockPrices, inflPrices, h.months, annualize);
-      const bondVals = rollingRealReturns(bondPrices, inflPrices, h.months, annualize);
-      const kind = annualize && h.months > 12 ? 'annualized' : 'total';
+    const { stock: stockVals, bond: bondVals } = data.byYears[years];
 
-      const heading = document.createElement('div');
-      heading.className = 'returns-row-title';
-      heading.innerHTML = `<strong>${h.label}</strong><span>${stockVals.length ? `${stockVals.length.toLocaleString()} windows · ${kind} real return` : ''}</span>`;
-      row.appendChild(heading);
+    let domain;
+    if (fixedX) {
+      domain = returnsCustomRange || data.defaultRange;
+    } else {
+      const x = d3.scaleLinear().domain(d3.extent(stockVals.concat(bondVals))).nice(8);
+      domain = x.domain();
+    }
+    returnsRangeEl.classList.toggle('disabled', !fixedX);
+    returnsXmin.disabled = returnsXmax.disabled = !fixedX;
+    returnsXreset.disabled = !fixedX || !returnsCustomRange;
+    // Show the axis in use (when fitting, the fitted range, for reference).
+    if (document.activeElement !== returnsXmin) returnsXmin.value = +(domain[0] * 100).toFixed(1);
+    if (document.activeElement !== returnsXmax) returnsXmax.value = +(domain[1] * 100).toFixed(1);
+    const x = d3.scaleLinear().domain(domain);
 
-      if (!stockVals.length) {
-        const empty = document.createElement('div');
-        empty.className = 'returns-empty';
-        empty.textContent = `Not enough data — needs more than ${h.label} of overlapping months.`;
-        row.appendChild(empty);
-        returnsGridEl.appendChild(row);
-        return;
+    const step = binStep(stockVals.concat(bondVals));
+    const stockBins = binReturns(stockVals, domain, step);
+    const bondBins = binReturns(bondVals, domain, step);
+    // Bar height is the share of windows in the bar, so periods with
+    // different window counts compare fairly. With the height scale held
+    // fixed it becomes the share per 1 point of return instead, because bar
+    // widths differ between periods; the top is then the tallest bar of
+    // any period, so neither axis moves as the slider does.
+    const fixedY = fixedX && returnsYfixed.checked;
+    const barH = fixedY ? (b, n) => b.length / n / (step * 100) : (b, n) => b.length / n;
+    let yMax = 0;
+    if (fixedY) {
+      for (let y = 1; y <= data.maxYears; y++) {
+        const d = data.byYears[y];
+        const st = binStep(d.stock.concat(d.bond));
+        for (const vals of [d.stock, d.bond]) {
+          const m = d3.max(binReturns(vals, domain, st), (b) => b.length) / vals.length / (st * 100);
+          if (m > yMax) yMax = m;
+        }
       }
+    } else {
+      yMax = Math.max(d3.max(stockBins, (b) => b.length) / stockVals.length, d3.max(bondBins, (b) => b.length) / bondVals.length);
+    }
+    returnsYfixed.disabled = !fixedX;
+    const stepText = `${+(step * 100).toFixed(2)}%`;
+    const heightText = fixedY ? `bar height = share of windows per 1 point of return (bars are ${stepText} wide)` : `bar height = share of windows (bars are ${stepText} wide)`;
 
-      // Stocks and bonds share both axes within a horizon so the two
-      // shapes can be compared side by side at a glance.
-      const all = stockVals.concat(bondVals);
-      const x = d3.scaleLinear().domain(d3.extent(all)).nice(8);
-      // Binned by window index rather than value, so a clicked bar can
-      // name the exact start and end months of every window in it.
-      const thresholds = d3.range(HIST_BIN_COUNT).map((i) => x.domain()[0] + (i * (x.domain()[1] - x.domain()[0])) / HIST_BIN_COUNT);
-      const binIndices = (vals) => d3.bin().value((i) => vals[i]).domain(x.domain()).thresholds(thresholds)(d3.range(vals.length));
-      const stockBins = binIndices(stockVals);
-      const bondBins = binIndices(bondVals);
-      const yMax = d3.max(stockBins.concat(bondBins), (b) => b.length);
+    const row = document.createElement('div');
+    row.className = 'returns-row';
+    const heading = document.createElement('div');
+    heading.className = 'returns-row-title';
+    heading.innerHTML = `<strong>${h.label}</strong><span>${stockVals.length.toLocaleString()} windows · ${kind} real return · ${heightText}</span>`;
+    row.appendChild(heading);
+    const pair = document.createElement('div');
+    pair.className = 'returns-pair';
+    row.appendChild(pair);
+    const detail = document.createElement('div');
+    detail.className = 'returns-detail hidden';
+    row.appendChild(detail);
+    returnsGridEl.appendChild(row);
 
-      const pair = document.createElement('div');
-      pair.className = 'returns-pair';
-      row.appendChild(pair);
-      const detail = document.createElement('div');
-      detail.className = 'returns-detail hidden';
-      row.appendChild(detail);
-      returnsGridEl.appendChild(row);
-
-      [
-        { name: 'Stocks', cls: 'data-stock', color: 'var(--series-stock)', vals: stockVals, bins: stockBins },
-        { name: 'Bonds', cls: 'data-bond', color: 'var(--series-bond)', vals: bondVals, bins: bondBins },
-      ].forEach((s) => {
-        const card = document.createElement('div');
-        card.className = 'returns-card';
-        const sorted = s.vals.slice().sort((a, b) => a - b);
-        const median = d3.quantileSorted(sorted, 0.5);
-        const negShare = sorted.filter((v) => v < 0).length / sorted.length;
-        card.innerHTML = `
-          <div class="returns-card-header">
-            <span class="data-swatch ${s.cls}"></span><span class="returns-card-name">${s.name}</span>
-            <span class="returns-card-stats">median ${formatReturnPct(median)} · ${negShare > 0 && negShare < 0.01 ? (negShare * 100).toFixed(1) : (negShare * 100).toFixed(0)}% below 0 · range ${formatReturnPct(sorted[0], 0)} to ${formatReturnPct(sorted[sorted.length - 1], 0)}</span>
-          </div>`;
-        pair.appendChild(card);
-        drawHistogram(card, s, x, yMax, median, h, { keys, kind, detail });
-      });
+    [
+      { name: 'Stocks', cls: 'data-stock', color: 'var(--series-stock)', vals: stockVals, bins: stockBins },
+      { name: 'Bonds', cls: 'data-bond', color: 'var(--series-bond)', vals: bondVals, bins: bondBins },
+    ].forEach((s) => {
+      const card = document.createElement('div');
+      card.className = 'returns-card';
+      const sorted = s.vals.slice().sort((a, b) => a - b);
+      const median = d3.quantileSorted(sorted, 0.5);
+      const negShare = sorted.filter((v) => v < 0).length / sorted.length;
+      const outside = sorted.filter((v) => v < domain[0] || v > domain[1]).length;
+      card.innerHTML = `
+        <div class="returns-card-header">
+          <span class="data-swatch ${s.cls}"></span><span class="returns-card-name">${s.name}</span>
+          <span class="returns-card-stats">median ${formatReturnPct(median)} · ${negShare > 0 && negShare < 0.01 ? (negShare * 100).toFixed(1) : (negShare * 100).toFixed(0)}% below 0 · range ${formatReturnPct(sorted[0], 0)} to ${formatReturnPct(sorted[sorted.length - 1], 0)}${outside ? ` · <span class="returns-outside">${outside.toLocaleString()} beyond the axis, counted in the end bars</span>` : ''}</span>
+        </div>`;
+      pair.appendChild(card);
+      drawHistogram(card, s, x, yMax, median, h, { keys, kind, detail, x, barH, fixedY });
     });
+  }
+
+  // End bars also hold any windows beyond the axis.
+  function binLabel(b, x) {
+    const [lo, hi] = x.domain();
+    if (b.x0 <= lo) return `${formatReturnPct(b.x1)} or less`;
+    if (b.x1 >= hi) return `${formatReturnPct(b.x0)} or more`;
+    return `${formatReturnPct(b.x0)} to ${formatReturnPct(b.x1)}`;
   }
 
   function drawHistogram(card, series, xBase, yMax, median, horizon, ctx) {
@@ -983,6 +1091,7 @@
     const innerH = height - margin.top - margin.bottom;
     const x = xBase.copy().range([margin.left, margin.left + innerW]);
     const y = d3.scaleLinear().domain([0, yMax]).nice(4).range([margin.top + innerH, margin.top]);
+    const share = (b) => ctx.barH(b, series.vals.length);
     const total = series.vals.length;
 
     const svg = d3.select(card).append('svg')
@@ -1003,7 +1112,7 @@
     svg.append('g')
       .attr('class', 'returns-axis')
       .attr('transform', `translate(${margin.left},0)`)
-      .call(d3.axisLeft(y).ticks(4).tickSize(0).tickPadding(6).tickFormat(d3.format('~s')))
+      .call(d3.axisLeft(y).ticks(4).tickSize(0).tickPadding(6).tickFormat(d3.format(yMax < 0.04 ? '.1%' : '.0%')))
       .call((g) => g.select('.domain').remove());
 
     svg.append('g')
@@ -1011,15 +1120,17 @@
       .attr('transform', `translate(0,${margin.top + innerH})`)
       .call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(innerW / 60))).tickSizeOuter(0).tickFormat((d) => formatReturnPct(d, 0)));
 
-    const barGap = 1;
+    // Thin bars (a long period on a wide fixed axis) touch, so gaps don't hide them.
+    const b0 = series.bins.find((b) => b.x1 > b.x0 && b.x0 > x.domain()[0]);
+    const barGap = b0 && x(b0.x1) - x(b0.x0) < 5 ? 0 : 1;
     svg.append('g')
       .selectAll('rect')
       .data(series.bins.filter((b) => b.length))
       .join('rect')
       .attr('x', (b) => x(b.x0) + barGap / 2)
       .attr('width', (b) => Math.max(1, x(b.x1) - x(b.x0) - barGap))
-      .attr('y', (b) => y(b.length))
-      .attr('height', (b) => y(0) - y(b.length))
+      .attr('y', (b) => y(Math.min(yMax, share(b))))
+      .attr('height', (b) => y(0) - y(Math.min(yMax, share(b))))
       .attr('rx', 1)
       .attr('fill', series.color);
 
@@ -1028,7 +1139,7 @@
       svg.append('line').attr('class', 'returns-zero')
         .attr('x1', zeroX).attr('x2', zeroX).attr('y1', margin.top).attr('y2', margin.top + innerH);
     }
-    svg.append('line').attr('class', 'returns-median')
+    if (median >= x.domain()[0] && median <= x.domain()[1]) svg.append('line').attr('class', 'returns-median')
       .attr('x1', x(median)).attr('x2', x(median)).attr('y1', margin.top).attr('y2', margin.top + innerH);
 
     // Full-height hit targets per bin, so even a 1-count bar is easy to hover.
@@ -1063,7 +1174,7 @@
         hover.attr('x', x(b.x0)).attr('width', Math.max(1, x(b.x1) - x(b.x0))).classed('visible', true);
         returnsTooltip.innerHTML = `
           <div class="tooltip-start">${series.name} · ${horizonLabel}</div>
-          <div class="tooltip-value">${formatReturnPct(b.x0)} to ${formatReturnPct(b.x1)}</div>
+          <div class="tooltip-value">${binLabel(b, x)}</div>
           <div class="tooltip-year">${b.length.toLocaleString()} window${b.length === 1 ? '' : 's'} (${((b.length / total) * 100).toFixed(1)}%)</div>
           ${b.length ? '<div class="tooltip-hint">Click to list these periods</div>' : ''}`;
         returnsTooltip.classList.remove('hidden');
@@ -1084,7 +1195,8 @@
   // they're grouped into stretches (one line each, expandable to the
   // individual windows) — a bar with 300 windows usually reads as a
   // dozen or so stretches.
-  function showReturnPeriods(series, b, horizon, { keys, kind, detail }) {
+  function showReturnPeriods(series, b, horizon, { keys, kind, detail, x: ctxX }) {
+    const ctx = { x: ctxX };
     const periods = b.slice().sort((p, q) => p - q).map((i) => ({
       start: keys[i],
       end: keys[i + horizon.months],
@@ -1130,7 +1242,7 @@
     detail.innerHTML = `
       <div class="returns-detail-header">
         <div>
-          <div class="returns-detail-title"><span class="data-swatch ${series.cls}"></span>${series.name} · ${horizon.label} · ${formatReturnPct(b.x0)} to ${formatReturnPct(b.x1)} ${kind} real return</div>
+          <div class="returns-detail-title"><span class="data-swatch ${series.cls}"></span>${series.name} · ${horizon.label} · ${binLabel(b, ctx.x)} ${kind} real return</div>
           <div class="returns-detail-summary">${plural(periods.length, 'period')}, in ${plural(stretches.length, 'stretch')} of back-to-back start months. Expand a stretch to see each period.</div>
         </div>
         <div class="cycle-detail-actions">
