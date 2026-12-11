@@ -1046,14 +1046,14 @@
     const set = (el, v) => { if (el !== active) el.value = v; };
 
     set(livePortfolio, portToPos(config.initialPortfolio));
-    livePortfolioValue.textContent = formatDollars(config.initialPortfolio);
+    showAmount(livePortfolioValue, config.initialPortfolio, active);
 
     const rate = (config.annualSpending / config.initialPortfolio) * 100;
     const max = Math.max(Number(spendSliderMax.value) || 10, Math.ceil(rate));
     spendSliderMax.value = max;
     spendSlider.max = max;
     set(spendSlider, rate);
-    spendDollarsEl.textContent = `${formatDollars(config.annualSpending)}/yr`;
+    showAmount(spendDollarsEl, config.annualSpending, active);
     spendRateEl.textContent = `(${rate.toFixed(2)}% of the starting portfolio)`;
 
     if (!allocSliders.includes(active)) showAlloc(currentAlloc());
@@ -1083,6 +1083,61 @@
     liveIncomeAdjusted.checked = incomeAdjustedInput.checked;
     liveIncomeAdjusted.disabled = !income;
   }
+
+  // The two dollar amounts can also be typed. The box shows the formatted
+  // amount, sized to fit, except while you're typing in it.
+  function showAmount(el, value, active) {
+    if (el === active) return;
+    el.value = formatDollars(value);
+    el.style.width = `${el.value.length + 0.5}ch`;
+  }
+  // "1,500,000", "$1.5m", "750k" -> dollars. For spending, "3.5%" is a rate
+  // of the starting portfolio. Anything else is NaN.
+  function parseAmount(text, percentOf) {
+    const t = text.trim().toLowerCase().replace(/[$,\s]/g, '').replace(/\/yr$|\/year$/, '');
+    const m = t.match(/^(\d*\.?\d+)(k|m|mm|%)?$/);
+    if (!m) return NaN;
+    const n = Number(m[1]);
+    if (m[2] === '%') return percentOf ? (n / 100) * percentOf : NaN;
+    return n * ({ k: 1e3, m: 1e6, mm: 1e6 }[m[2]] || 1);
+  }
+  function typedAmount(el, apply) {
+    let cancelled = false;
+    el.addEventListener('focus', () => {
+      cancelled = false;
+      el.value = el.value.replace(/[$,]/g, '');
+      el.style.width = '12ch';
+      el.select();
+    });
+    el.addEventListener('input', () => { el.style.width = `${Math.max(12, el.value.length + 1)}ch`; });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      if (e.key === 'Escape') { cancelled = true; el.blur(); }
+    });
+    // Enter (or clicking away) uses the amount; Escape or an amount that
+    // can't be read puts the old one back.
+    el.addEventListener('blur', () => {
+      if (!cancelled) {
+        const v = apply(el.value);
+        if (v) { refreshDerivedState(); }
+      }
+      syncControls();
+    });
+    // Submitting the hidden form on Enter would rerun from scratch.
+    el.addEventListener('keypress', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  }
+  typedAmount(livePortfolioValue, (text) => {
+    const v = Math.round(parseAmount(text));
+    if (!(v > 0)) return false;
+    initialPortfolioInput.value = v;
+    return true;
+  });
+  typedAmount(spendDollarsEl, (text) => {
+    const v = Math.round(parseAmount(text, Number(initialPortfolioInput.value)));
+    if (!(v >= 0)) return false;
+    spendingInput.value = v;
+    return true;
+  });
 
   const toForm = (control, event, write) => control.addEventListener(event, () => {
     write();

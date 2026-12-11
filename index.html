@@ -196,12 +196,12 @@
             <div class="live-panel field-wide">
               <div class="spend-slider-row">
                 <div class="spend-slider-head">
-                  <label for="live-portfolio" class="spend-slider-label">Starting portfolio <strong id="live-portfolio-value"></strong></label>
+                  <span class="spend-slider-label"><label for="live-portfolio">Starting portfolio</label> <input type="text" class="amount-input" id="live-portfolio-value" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Starting portfolio in dollars" title="Type an amount (e.g. 1500000, 1.5m or 750k) and press Enter"></span>
                 </div>
                 <input type="range" id="live-portfolio" class="live-portfolio" min="0" max="1000" step="1">
                 <div class="spend-slider-foot"><span>$10k</span><span class="spend-slider-hint">Every slider reruns the backtest as you drag. While you drag, the chart's vertical axis only grows; it refits when you let go.</span><span>$20M</span></div>
                 <div class="spend-slider-head spend-slider-head-2">
-                  <label for="spend-slider" class="spend-slider-label">Annual spending <strong id="spend-slider-dollars"></strong> <span id="spend-slider-rate"></span></label>
+                  <span class="spend-slider-label"><label for="spend-slider">Annual spending</label> <input type="text" class="amount-input" id="spend-slider-dollars" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Annual spending in dollars" title="Type an amount (e.g. 40000 or 40k) or a rate (e.g. 3.5%) and press Enter"><span class="amount-unit">/yr</span> <span id="spend-slider-rate"></span></span>
                 </div>
                 <input type="range" id="spend-slider" min="0" max="10" step="0.05" value="4">
                 <div class="spend-slider-foot">

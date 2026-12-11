@@ -1959,3 +1959,33 @@
 #view-seq .chart-stats .cs-big .cs-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 #view-seq .chart-stats strong.good { color: #90e58c; }
 #view-seq .chart-stats strong.bad { color: #ffa9af; }
+
+/* Typed dollar amounts beside the portfolio and spending sliders */
+#view-seq .amount-input {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 1px dashed #4a4d58;
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin: 0 0 0 4px;
+  min-width: 6ch;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+#view-seq .amount-input:hover { border-color: #3c3f4a; }
+#view-seq .amount-input:focus {
+  outline: none;
+  border: 1px solid var(--accent);
+  background: rgba(255, 255, 255, 0.04);
+}
+#view-seq .amount-unit {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-right: 6px;
+}
