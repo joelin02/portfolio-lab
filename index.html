@@ -19,32 +19,74 @@
     </div>
   </nav>
 
+  <div class="lab-shared" id="lab-data">
+        <section class="data-section">
+          <h2 class="section-title">Historical data</h2>
+          <p class="data-note">Load a monthly stock index, bond index and inflation index (CSV: date, value). Both tabs use them.</p>
+          <div class="upload-row">
+            <label class="file-upload data-stock">
+              <input type="file" id="csv-stock" accept=".csv,text/csv">
+              <span id="label-stock">Load stock data</span>
+            </label>
+            <label class="file-upload data-bond">
+              <input type="file" id="csv-bond" accept=".csv,text/csv">
+              <span id="label-bond">Load bond data</span>
+            </label>
+            <label class="file-upload data-inflation">
+              <input type="file" id="csv-inflation" accept=".csv,text/csv">
+              <span id="label-inflation">Load inflation data</span>
+            </label>
+          </div>
+
+          <div class="data-status">
+            <div class="data-card data-stock hidden" id="status-stock">
+              <div class="data-card-header">
+                <span class="data-swatch"></span>
+                <span class="data-card-title">Stocks</span>
+                <span class="data-card-filename" id="status-stock-name"></span>
+              </div>
+              <div class="data-card-range" id="status-stock-range"></div>
+            </div>
+            <div class="data-card data-bond hidden" id="status-bond">
+              <div class="data-card-header">
+                <span class="data-swatch"></span>
+                <span class="data-card-title">Bonds</span>
+                <span class="data-card-filename" id="status-bond-name"></span>
+              </div>
+              <div class="data-card-range" id="status-bond-range"></div>
+            </div>
+            <div class="data-card data-inflation hidden" id="status-inflation">
+              <div class="data-card-header">
+                <span class="data-swatch"></span>
+                <span class="data-card-title">Inflation</span>
+                <span class="data-card-filename" id="status-inflation-name"></span>
+              </div>
+              <div class="data-card-range" id="status-inflation-range"></div>
+            </div>
+          </div>
+
+          <div class="common-range hidden" id="common-range"></div>
+        </section>
+  </div>
+
   <section class="view" id="view-chart" role="tabpanel" aria-labelledby="tab-chart">
     <div class="page">
         <header class="header">
           <h1>Stock Data Visualizer</h1>
           <p class="subtitle">
-            Load up to three CSV files, each with a date column and a price column, to compare series
-            on one chart. Hover to see a point, or click and drag to compare the change between two
+            Stocks, bonds and inflation from the data below, on one chart: in today's dollars
+            (adjusted for inflation) or as loaded. Hover to see a point, or click and drag to compare the change between two
             dates. Two finger left and right drag changes the window you're viewing the data. Two
             finger pinch changes the range.
           </p>
         </header>
+        <div class="lab-data-slot"></div>
 
         <div class="controls">
-          <label class="file-upload series-1">
-            <input type="file" id="csv-input-1" accept=".csv,text/csv">
-            <span id="file-label-1">Load series 1</span>
-          </label>
-
-          <label class="file-upload series-2">
-            <input type="file" id="csv-input-2" accept=".csv,text/csv">
-            <span id="file-label-2">Load series 2</span>
-          </label>
-
-          <label class="file-upload series-3">
-            <input type="file" id="csv-input-3" accept=".csv,text/csv">
-            <span id="file-label-3">Load series 3</span>
+          <label class="toggle">
+            <input type="checkbox" id="inflation-adjust" checked>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-text">Adjust for inflation</span>
           </label>
 
           <label class="toggle">
@@ -105,9 +147,58 @@
               <div class="readout-date" id="readout-date-2"></div>
             </div>
           </div>
-          <div class="chart-empty" id="chart-empty">Upload a CSV to see the chart</div>
+          <div class="chart-empty" id="chart-empty">Load the data above to see the chart</div>
           <svg class="chart hidden" id="chart"></svg>
         </div>
+
+        <section class="returns-wrap lab-shared hidden" id="returns-wrap">
+            <div class="returns-section" id="returns-section">
+              <div class="returns-header">
+                <div>
+                  <h3 class="returns-title" id="returns-title">Distribution of real returns</h3>
+                  <p class="returns-subtitle" id="returns-subtitle"></p>
+                </div>
+                <div class="returns-controls">
+                  <span class="returns-legend"><span class="data-swatch data-stock"></span>Stocks</span>
+                  <span class="returns-legend"><span class="data-swatch data-bond"></span>Bonds</span>
+                  <label class="toggle">
+                    <input type="checkbox" id="returns-annualize" checked>
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span class="toggle-text">Annualize returns</span>
+                  </label>
+                </div>
+              </div>
+              <div class="returns-grid" id="returns-grid"></div>
+              <div class="returns-slider-row">
+                <label for="returns-years" class="returns-slider-label">Holding period <strong id="returns-years-value">1 year</strong></label>
+                <input type="range" id="returns-years" min="0" max="70" step="1" value="11" aria-describedby="returns-years-value">
+                <div class="returns-slider-ticks" id="returns-years-ticks" aria-hidden="true"></div>
+              </div>
+              <div class="returns-axis-controls">
+                <span class="returns-axis-label">Return axis</span>
+                <div class="seg" role="radiogroup" aria-label="Return axis range">
+                  <label><input type="radio" name="returns-xmode" value="fixed" checked><span>Same for every period</span></label>
+                  <label><input type="radio" name="returns-xmode" value="fit"><span>Fit each period</span></label>
+                </div>
+                <div class="returns-dual" aria-label="Return axis range">
+                  <div class="returns-dual-track"><div class="returns-dual-fill" id="returns-range-fill"></div></div>
+                  <input type="range" id="returns-lo" step="1" aria-label="Axis minimum">
+                  <input type="range" id="returns-hi" step="1" aria-label="Axis maximum">
+                </div>
+                <span class="returns-range" id="returns-range">
+                  from <input type="number" id="returns-xmin" step="5" aria-label="Axis minimum, percent">%
+                  to <input type="number" id="returns-xmax" step="5" aria-label="Axis maximum, percent">%
+                  <button type="button" class="detail-button" id="returns-xreset">Reset</button>
+                </span>
+                <label class="toggle">
+                  <input type="checkbox" id="returns-yfixed">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  <span class="toggle-text">Same height scale for every period</span>
+                </label>
+              </div>
+              <div class="returns-tooltip hidden" id="returns-tooltip"></div>
+            </div>
+        </section>
       </div>
   </section>
 
@@ -123,7 +214,7 @@
             and bad years came in.
           </p>
           <ol class="how-to">
-            <li>Load three monthly CSV files (date, value): a stock index, a bond index, and an inflation index.</li>
+            <li>Load three monthly CSV files (date, value) below: a stock index, a bond index, and an inflation index.</li>
             <li>Move the sliders: starting amount, spending, allocation, years and the rest. The backtest reruns as you drag.</li>
             <li>Read the success rate, hover the chart, and click any line for its month-by-month numbers.</li>
           </ol>
@@ -132,56 +223,12 @@
           </p>
         </header>
 
-        <section class="data-section">
-          <h2 class="section-title">1. Load historical data</h2>
-          <div class="upload-row">
-            <label class="file-upload data-stock">
-              <input type="file" id="csv-stock" accept=".csv,text/csv">
-              <span id="label-stock">Load stock data</span>
-            </label>
-            <label class="file-upload data-bond">
-              <input type="file" id="csv-bond" accept=".csv,text/csv">
-              <span id="label-bond">Load bond data</span>
-            </label>
-            <label class="file-upload data-inflation">
-              <input type="file" id="csv-inflation" accept=".csv,text/csv">
-              <span id="label-inflation">Load inflation data</span>
-            </label>
-          </div>
+        <div class="lab-data-slot"></div>
 
-          <div class="data-status">
-            <div class="data-card data-stock hidden" id="status-stock">
-              <div class="data-card-header">
-                <span class="data-swatch"></span>
-                <span class="data-card-title">Stocks</span>
-                <span class="data-card-filename" id="status-stock-name"></span>
-              </div>
-              <div class="data-card-range" id="status-stock-range"></div>
-            </div>
-            <div class="data-card data-bond hidden" id="status-bond">
-              <div class="data-card-header">
-                <span class="data-swatch"></span>
-                <span class="data-card-title">Bonds</span>
-                <span class="data-card-filename" id="status-bond-name"></span>
-              </div>
-              <div class="data-card-range" id="status-bond-range"></div>
-            </div>
-            <div class="data-card data-inflation hidden" id="status-inflation">
-              <div class="data-card-header">
-                <span class="data-swatch"></span>
-                <span class="data-card-title">Inflation</span>
-                <span class="data-card-filename" id="status-inflation-name"></span>
-              </div>
-              <div class="data-card-range" id="status-inflation-range"></div>
-            </div>
-          </div>
-
-          <div class="common-range hidden" id="common-range"></div>
-        </section>
 
         <div class="workspace">
         <section class="config-section">
-          <h2 class="section-title">2. Settings</h2>
+          <h2 class="section-title">Settings</h2>
           <form class="config-form" id="config-form">
             <div class="mode-field field-wide" role="radiogroup" aria-label="What to run">
               <label class="mode-option">
@@ -357,7 +404,7 @@
         <div class="workspace-main">
         <p class="workspace-empty">Load the three data files and the backtest appears here.</p>
         <section class="results-section hidden" id="results-section">
-          <h2 class="section-title">3. Results</h2>
+          <h2 class="section-title">Results</h2>
           <div class="results-canvas-card">
             <div class="chart-controls">
               <label class="toggle">
@@ -401,7 +448,7 @@
         </section>
 
         <section class="results-section optimize-section hidden" id="optimize-section">
-          <h2 class="section-title">3. Best allocation</h2>
+          <h2 class="section-title">Best allocation</h2>
           <div class="results-stats" id="opt-stats"></div>
           <div class="opt-layout">
             <div class="results-canvas-card opt-map-card">
@@ -478,62 +525,16 @@
         </div>
         </div>
 
-        <section class="returns-wrap">
-            <div class="returns-section" id="returns-section">
-              <div class="returns-header">
-                <div>
-                  <h3 class="returns-title">Distribution of real returns</h3>
-                  <p class="returns-subtitle" id="returns-subtitle"></p>
-                </div>
-                <div class="returns-controls">
-                  <span class="returns-legend"><span class="data-swatch data-stock"></span>Stocks</span>
-                  <span class="returns-legend"><span class="data-swatch data-bond"></span>Bonds</span>
-                  <label class="toggle">
-                    <input type="checkbox" id="returns-annualize" checked>
-                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                    <span class="toggle-text">Annualize returns</span>
-                  </label>
-                </div>
-              </div>
-              <div class="returns-grid" id="returns-grid"></div>
-              <div class="returns-slider-row">
-                <label for="returns-years" class="returns-slider-label">Holding period <strong id="returns-years-value">1 year</strong></label>
-                <input type="range" id="returns-years" min="0" max="70" step="1" value="11" aria-describedby="returns-years-value">
-                <div class="returns-slider-ticks" id="returns-years-ticks" aria-hidden="true"></div>
-              </div>
-              <div class="returns-axis-controls">
-                <span class="returns-axis-label">Return axis</span>
-                <div class="seg" role="radiogroup" aria-label="Return axis range">
-                  <label><input type="radio" name="returns-xmode" value="fixed" checked><span>Same for every period</span></label>
-                  <label><input type="radio" name="returns-xmode" value="fit"><span>Fit each period</span></label>
-                </div>
-                <div class="returns-dual" aria-label="Return axis range">
-                  <div class="returns-dual-track"><div class="returns-dual-fill" id="returns-range-fill"></div></div>
-                  <input type="range" id="returns-lo" step="1" aria-label="Axis minimum">
-                  <input type="range" id="returns-hi" step="1" aria-label="Axis maximum">
-                </div>
-                <span class="returns-range" id="returns-range">
-                  from <input type="number" id="returns-xmin" step="5" aria-label="Axis minimum, percent">%
-                  to <input type="number" id="returns-xmax" step="5" aria-label="Axis maximum, percent">%
-                  <button type="button" class="detail-button" id="returns-xreset">Reset</button>
-                </span>
-                <label class="toggle">
-                  <input type="checkbox" id="returns-yfixed">
-                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  <span class="toggle-text">Same height scale for every period</span>
-                </label>
-              </div>
-              <div class="returns-tooltip hidden" id="returns-tooltip"></div>
-            </div>
-        </section>
       </div>
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="data/data.js"></script>
   <script src="sequence-risk/optimizer-core.js"></script>
   <script src="chart/script.js"></script>
   <script src="sequence-risk/script.js"></script>
   <script src="sequence-risk/optimizer-ui.js"></script>
+  <script src="returns/returns.js"></script>
   <script src="tabs.js"></script>
 </body>
 </html>

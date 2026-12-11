@@ -34,8 +34,8 @@
     cagr: document.getElementById(`readout-cagr-${i}`),
     date: document.getElementById(`readout-date-${i}`),
   }));
-  const fileInputs = [1, 2, 3].map((n) => document.getElementById(`csv-input-${n}`));
-  const fileLabels = [1, 2, 3].map((n) => document.getElementById(`file-label-${n}`));
+  const inflationToggle = document.getElementById('inflation-adjust');
+  const SLOT_NAMES = ['Stocks', 'Bonds', 'Inflation'];
   const logToggle = document.getElementById('log-toggle');
   const startDateInput = document.getElementById('start-date');
   const endDateInput = document.getElementById('end-date');
@@ -158,52 +158,73 @@
     logToggle.checked = useLog;
   }
 
-  function loadSeriesFile(index, file) {
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      const parsed = parseCSV(loadEvent.target.result);
-      if (!parsed.length) {
-        alert('No valid date/price rows found in that CSV.');
-        return;
-      }
-      const hadAnyDataBefore = slots.some(Boolean);
-      slots[index] = { fileName: file.name, allData: parsed, data: [] };
-      fileLabels[index].classList.add('loaded');
-      cardRefs[index].card.classList.remove('hidden');
-      cardRefs[index].filename.textContent = file.name;
-
-      const [minDate, maxDate] = unionDateExtent();
-      startDateInput.min = toInputValue(minDate);
-      startDateInput.max = toInputValue(maxDate);
-      endDateInput.min = toInputValue(minDate);
-      endDateInput.max = toInputValue(maxDate);
-
-      // Only reset the visible window when this is the very first series
-      // ever loaded — adding a second/third series alongside an existing
-      // one shouldn't yank the zoom/date range the user already set.
-      if (!hadAnyDataBefore) {
-        startDateInput.value = toInputValue(minDate);
-        endDateInput.value = toInputValue(maxDate);
-        viewStart = minDate.getTime();
-        viewEnd = maxDate.getTime();
-      }
-
-      recomputeLogDefault();
-      hoverDate = null;
-      selection = null;
-
-      applyDateFilter();
-    };
-    reader.readAsText(file);
+  // The series come from the shared data panel (data/data.js): stocks,
+  // bonds and inflation in slots 1-3. Adjusted for inflation, stocks and
+  // bonds are shown in today's dollars and the inflation line itself (flat
+  // by definition) is left out.
+  const monthKey = (date) => date.getFullYear() * 12 + date.getMonth();
+  // Each price times (latest inflation index / that month's index). Points
+  // in months the inflation data doesn't cover are left out.
+  function toTodaysDollars(data, infl) {
+    const byMonth = new Map();
+    for (const d of infl) byMonth.set(monthKey(d.date), d.price);
+    const base = infl[infl.length - 1].price;
+    const out = [];
+    for (const d of data) {
+      const index = byMonth.get(monthKey(d.date));
+      if (index > 0) out.push({ date: d.date, price: (d.price * base) / index });
+    }
+    return out;
   }
 
-  fileInputs.forEach((input, index) => {
-    input.addEventListener('change', (event) => {
-      const file = event.target.files[0];
-      if (!file) return;
-      loadSeriesFile(index, file);
+  function loadFromLabData({ newData }) {
+    const lab = window.LabData;
+    const real = inflationToggle.checked;
+    const hadAnyDataBefore = slots.some(Boolean);
+    const sources = [lab.stock, lab.bond, real ? null : lab.inflation];
+    slots = sources.map((s, i) => {
+      if (!s) return null;
+      if (real && !lab.inflation) return null;
+      const allData = real ? toTodaysDollars(s.data, lab.inflation.data) : s.data;
+      if (!allData.length) return null;
+      return { fileName: `${SLOT_NAMES[i]}${real ? ', today’s dollars' : ''} · ${s.fileName}`, allData, data: [] };
     });
-  });
+    slots.forEach((s, i) => {
+      cardRefs[i].card.classList.toggle('hidden', !s);
+      if (s) cardRefs[i].filename.textContent = s.fileName;
+    });
+    hoverDate = null;
+    selection = null;
+
+    if (!slots.some(Boolean)) {
+      svg.classed('hidden', true);
+      readoutsContainer.classList.add('hidden');
+      emptyState.textContent = real && (lab.stock || lab.bond)
+        ? 'Load the inflation data too to see prices in today’s dollars, or turn off Adjust for inflation.'
+        : emptyStateDefaultText;
+      emptyState.classList.remove('hidden');
+      return;
+    }
+
+    const [minDate, maxDate] = unionDateExtent();
+    startDateInput.min = toInputValue(minDate);
+    startDateInput.max = toInputValue(maxDate);
+    endDateInput.min = toInputValue(minDate);
+    endDateInput.max = toInputValue(maxDate);
+    // The whole range when the chart first gets data; after that adding a
+    // series or switching inflation keeps the window you were looking at.
+    if (!hadAnyDataBefore) {
+      startDateInput.value = toInputValue(minDate);
+      endDateInput.value = toInputValue(maxDate);
+      viewStart = minDate.getTime();
+      viewEnd = maxDate.getTime();
+    }
+    if (newData) recomputeLogDefault();
+    applyDateFilter();
+  }
+
+  window.addEventListener('labdata', () => loadFromLabData({ newData: true }));
+  inflationToggle.addEventListener('change', () => loadFromLabData({ newData: false }));
 
   logToggle.addEventListener('change', () => {
     useLog = logToggle.checked;

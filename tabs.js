@@ -16,6 +16,10 @@
       document.getElementById(t.view).hidden = !selected;
     });
     document.title = active.title + ' · Portfolio Lab';
+    // One data panel serves both tabs: it sits under the open tab's header.
+    const slot = document.querySelector(`#${active.view} .lab-data-slot`);
+    const data = document.getElementById('lab-data');
+    if (slot && data.parentElement !== slot) slot.appendChild(data);
     // Both tools size their charts from their container's width and redraw
     // on window resize. A hidden view has no width, so prompt a redraw now
     // that this one is visible again.
