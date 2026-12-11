@@ -179,6 +179,7 @@
           <div class="common-range hidden" id="common-range"></div>
         </section>
 
+        <div class="workspace">
         <section class="config-section">
           <h2 class="section-title">2. Settings</h2>
           <form class="config-form" id="config-form">
@@ -354,6 +355,8 @@
           </form>
         </section>
 
+        <div class="workspace-main">
+        <p class="workspace-empty">Load the three data files and the backtest appears here.</p>
         <section class="results-section hidden" id="results-section">
           <h2 class="section-title">3. Results</h2>
           <div class="results-canvas-card">
@@ -394,52 +397,6 @@
               <span class="failure-list-title" id="failure-list-title"></span>
             </button>
             <div class="failure-list panel-body" id="failure-list"></div>
-          </div>
-          <div class="returns-section" id="returns-section">
-            <div class="returns-header">
-              <div>
-                <h3 class="returns-title">Distribution of real returns</h3>
-                <p class="returns-subtitle" id="returns-subtitle"></p>
-              </div>
-              <div class="returns-controls">
-                <span class="returns-legend"><span class="data-swatch data-stock"></span>Stocks</span>
-                <span class="returns-legend"><span class="data-swatch data-bond"></span>Bonds</span>
-                <label class="toggle">
-                  <input type="checkbox" id="returns-annualize" checked>
-                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  <span class="toggle-text">Annualize returns</span>
-                </label>
-              </div>
-            </div>
-            <div class="returns-grid" id="returns-grid"></div>
-            <div class="returns-slider-row">
-              <label for="returns-years" class="returns-slider-label">Holding period <strong id="returns-years-value">1 year</strong></label>
-              <input type="range" id="returns-years" min="0" max="70" step="1" value="11" aria-describedby="returns-years-value">
-              <div class="returns-slider-ticks" id="returns-years-ticks" aria-hidden="true"></div>
-            </div>
-            <div class="returns-axis-controls">
-              <span class="returns-axis-label">Return axis</span>
-              <div class="seg" role="radiogroup" aria-label="Return axis range">
-                <label><input type="radio" name="returns-xmode" value="fixed" checked><span>Same for every period</span></label>
-                <label><input type="radio" name="returns-xmode" value="fit"><span>Fit each period</span></label>
-              </div>
-              <div class="returns-dual" aria-label="Return axis range">
-                <div class="returns-dual-track"><div class="returns-dual-fill" id="returns-range-fill"></div></div>
-                <input type="range" id="returns-lo" step="1" aria-label="Axis minimum">
-                <input type="range" id="returns-hi" step="1" aria-label="Axis maximum">
-              </div>
-              <span class="returns-range" id="returns-range">
-                from <input type="number" id="returns-xmin" step="5" aria-label="Axis minimum, percent">%
-                to <input type="number" id="returns-xmax" step="5" aria-label="Axis maximum, percent">%
-                <button type="button" class="detail-button" id="returns-xreset">Reset</button>
-              </span>
-              <label class="toggle">
-                <input type="checkbox" id="returns-yfixed">
-                <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                <span class="toggle-text">Same height scale for every period</span>
-              </label>
-            </div>
-            <div class="returns-tooltip hidden" id="returns-tooltip"></div>
           </div>
         </section>
 
@@ -517,6 +474,57 @@
               </div>
             </div>
           </div>
+        </section>
+        </div>
+        </div>
+
+        <section class="returns-wrap">
+            <div class="returns-section" id="returns-section">
+              <div class="returns-header">
+                <div>
+                  <h3 class="returns-title">Distribution of real returns</h3>
+                  <p class="returns-subtitle" id="returns-subtitle"></p>
+                </div>
+                <div class="returns-controls">
+                  <span class="returns-legend"><span class="data-swatch data-stock"></span>Stocks</span>
+                  <span class="returns-legend"><span class="data-swatch data-bond"></span>Bonds</span>
+                  <label class="toggle">
+                    <input type="checkbox" id="returns-annualize" checked>
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span class="toggle-text">Annualize returns</span>
+                  </label>
+                </div>
+              </div>
+              <div class="returns-grid" id="returns-grid"></div>
+              <div class="returns-slider-row">
+                <label for="returns-years" class="returns-slider-label">Holding period <strong id="returns-years-value">1 year</strong></label>
+                <input type="range" id="returns-years" min="0" max="70" step="1" value="11" aria-describedby="returns-years-value">
+                <div class="returns-slider-ticks" id="returns-years-ticks" aria-hidden="true"></div>
+              </div>
+              <div class="returns-axis-controls">
+                <span class="returns-axis-label">Return axis</span>
+                <div class="seg" role="radiogroup" aria-label="Return axis range">
+                  <label><input type="radio" name="returns-xmode" value="fixed" checked><span>Same for every period</span></label>
+                  <label><input type="radio" name="returns-xmode" value="fit"><span>Fit each period</span></label>
+                </div>
+                <div class="returns-dual" aria-label="Return axis range">
+                  <div class="returns-dual-track"><div class="returns-dual-fill" id="returns-range-fill"></div></div>
+                  <input type="range" id="returns-lo" step="1" aria-label="Axis minimum">
+                  <input type="range" id="returns-hi" step="1" aria-label="Axis maximum">
+                </div>
+                <span class="returns-range" id="returns-range">
+                  from <input type="number" id="returns-xmin" step="5" aria-label="Axis minimum, percent">%
+                  to <input type="number" id="returns-xmax" step="5" aria-label="Axis maximum, percent">%
+                  <button type="button" class="detail-button" id="returns-xreset">Reset</button>
+                </span>
+                <label class="toggle">
+                  <input type="checkbox" id="returns-yfixed">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  <span class="toggle-text">Same height scale for every period</span>
+                </label>
+              </div>
+              <div class="returns-tooltip hidden" id="returns-tooltip"></div>
+            </div>
         </section>
       </div>
   </section>

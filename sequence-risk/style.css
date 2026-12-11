@@ -1863,3 +1863,62 @@
 #view-seq #live-portfolio { width: 100%; margin: 0; accent-color: var(--series-stock); cursor: pointer; }
 #view-seq .run-row.auto .run-button { display: none; }
 #view-seq .results-canvas-card + .results-stats { margin-top: 16px; }
+
+/* Workspace: settings in a sticky column on the left, the chart (or the
+   optimizer) filling the rest; the real-return histograms run full width
+   underneath. One column again below 1100px. */
+#view-seq .page { max-width: 1680px; }
+#view-seq .header,
+#view-seq .data-section { max-width: 920px; }
+#view-seq .workspace {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+  margin-top: 36px;
+}
+#view-seq .workspace > .config-section {
+  position: sticky;
+  top: 72px;
+  max-height: calc(100vh - 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#view-seq .workspace .config-form {
+  grid-template-columns: 1fr;
+  gap: 16px;
+  padding: 18px;
+}
+#view-seq .workspace .mode-field { grid-template-columns: 1fr; gap: 8px; }
+#view-seq .workspace .mode-option small { display: none; }
+#view-seq .workspace .alloc-slider { grid-template-columns: 104px minmax(0, 1fr) 40px; gap: 8px; }
+#view-seq .workspace .live-settings { grid-template-columns: 1fr; gap: 12px; }
+#view-seq .workspace .spend-slider-foot { font-size: 10.5px; }
+#view-seq .workspace .run-row.auto { display: none; }
+#view-seq .workspace-main > .results-section { margin-top: 0; }
+#view-seq .workspace-main .section-title { margin-top: 0; }
+#view-seq .workspace-empty {
+  margin: 0;
+  padding: 120px 24px;
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+#view-seq .workspace-main:has(> .results-section:not(.hidden)) .workspace-empty { display: none; }
+#view-seq:has(#results-section.hidden) .returns-wrap { display: none; }
+#view-seq .returns-wrap { margin-top: 36px; }
+#view-seq .returns-wrap .returns-section { margin-top: 0; }
+
+@media (max-width: 1100px) {
+  #view-seq .workspace { grid-template-columns: 1fr; }
+  #view-seq .workspace > .config-section { position: static; max-height: none; overflow: visible; }
+  #view-seq .workspace .mode-field { grid-template-columns: 1fr 1fr; }
+  #view-seq .workspace .mode-option small { display: block; }
+}
+#view-seq .workspace > .config-section { color-scheme: dark; scrollbar-color: #3c3f4a transparent; }
+#view-seq .workspace .spend-slider-foot .spend-slider-hint { order: 3; flex-basis: 100%; }
+/* In the sidebar the optimizer's button sits right under the mode choice. */
+#view-seq .workspace .mode-field { order: -2; }
+#view-seq .workspace .run-row { order: -1; }

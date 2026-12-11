@@ -1776,7 +1776,8 @@
   function drawResultsChart(cycles, years) {
     const dpr = window.devicePixelRatio || 1;
     const cssWidth = resultsCanvas.parentElement.clientWidth - 16;
-    const cssHeight = Math.round(Math.max(360, Math.min(600, window.innerHeight * 0.5)));
+    // Most of the window: the settings sit beside the chart, not above it.
+    const cssHeight = Math.round(Math.max(380, Math.min(900, window.innerHeight - 190)));
     resultsCanvas.style.width = cssWidth + 'px';
     resultsCanvas.style.height = cssHeight + 'px';
     resultsCanvas.width = Math.round(cssWidth * dpr);
