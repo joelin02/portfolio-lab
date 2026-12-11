@@ -124,7 +124,7 @@
           </p>
           <ol class="how-to">
             <li>Load three monthly CSV files (date, value): a stock index, a bond index, and an inflation index.</li>
-            <li>Enter your portfolio size, years in retirement, annual spending, and allocation, then run the backtest.</li>
+            <li>Move the sliders: starting amount, spending, allocation, years and the rest. The backtest reruns as you drag.</li>
             <li>Read the success rate, hover the chart, and click any line for its month-by-month numbers.</li>
           </ol>
           <p class="guide-link-row">
@@ -180,34 +180,8 @@
         </section>
 
         <section class="config-section">
-          <h2 class="section-title">2. Configure your portfolio</h2>
+          <h2 class="section-title">2. Settings</h2>
           <form class="config-form" id="config-form">
-            <div class="field">
-              <label for="initial-portfolio">Initial portfolio size</label>
-              <div class="field-input prefix-dollar">
-                <input type="number" id="initial-portfolio" min="0" step="1000" placeholder="1,000,000">
-              </div>
-            </div>
-
-            <div class="field">
-              <label for="years-retirement">Years in retirement</label>
-              <input type="number" id="years-retirement" min="1" step="1" placeholder="30">
-            </div>
-
-            <div class="field field-wide">
-              <label for="annual-spending">Annual spending, in today's dollars (adjusted for inflation each year of the backtest)</label>
-              <div class="field-input prefix-dollar">
-                <input type="number" id="annual-spending" min="0" step="1000" placeholder="40,000">
-              </div>
-            </div>
-
-            <div class="field field-wide">
-              <label for="real-yield">Real yield on inflation-adjusted bonds, APY (can be negative)</label>
-              <div class="field-input suffix-percent">
-                <input type="number" id="real-yield" step="0.1" value="0">
-              </div>
-            </div>
-
             <div class="mode-field field-wide" role="radiogroup" aria-label="What to run">
               <label class="mode-option">
                 <input type="radio" name="run-mode" value="backtest" checked>
@@ -218,6 +192,81 @@
                 <span><strong>Find the best allocation</strong><small>Test every stock / bond / inflation-adjusted bond split in 1% steps and map the safe withdrawal rate of each.</small></span>
               </label>
             </div>
+            <div class="live-panel field-wide">
+              <div class="spend-slider-row">
+                <div class="spend-slider-head">
+                  <label for="live-portfolio" class="spend-slider-label">Starting portfolio <strong id="live-portfolio-value"></strong></label>
+                  <span class="spend-slider-success" id="spend-slider-success"></span>
+                </div>
+                <input type="range" id="live-portfolio" class="live-portfolio" min="0" max="1000" step="1">
+                <div class="spend-slider-foot"><span>$10k</span><span class="spend-slider-hint">Every slider reruns the backtest as you drag. While you drag, the chart's vertical axis only grows; it refits when you let go.</span><span>$20M</span></div>
+                <div class="spend-slider-head spend-slider-head-2">
+                  <label for="spend-slider" class="spend-slider-label">Annual spending <strong id="spend-slider-dollars"></strong> <span id="spend-slider-rate"></span></label>
+                </div>
+                <input type="range" id="spend-slider" min="0" max="10" step="0.05" value="4">
+                <div class="spend-slider-foot">
+                  <span>0%</span>
+                  <label class="spend-slider-max">up to <input type="number" id="spend-slider-max" min="1" max="100" step="1" value="10">% of the starting portfolio</label>
+                </div>
+                <div class="alloc-sliders">
+                  <label class="alloc-slider data-stock"><span class="alloc-slider-name"><span class="data-swatch data-stock"></span>Stocks</span><input type="range" id="alloc-slider-stock" min="0" max="100" step="1" value="70"><strong id="alloc-slider-stock-value">70%</strong></label>
+                  <label class="alloc-slider data-bond"><span class="alloc-slider-name"><span class="data-swatch data-bond"></span>Bonds</span><input type="range" id="alloc-slider-bond" min="0" max="100" step="1" value="15"><strong id="alloc-slider-bond-value">15%</strong></label>
+                  <label class="alloc-slider data-inflation"><span class="alloc-slider-name"><span class="data-swatch data-inflation"></span>Inflation-adj. bonds</span><input type="range" id="alloc-slider-inflation" min="0" max="100" step="1" value="15"><strong id="alloc-slider-inflation-value">15%</strong></label>
+                  <p class="spend-slider-hint">Moving one asset shifts the other two in proportion to their size, so the mix always adds up to 100%.</p>
+                </div>
+                <div class="live-settings">
+                  <label class="live-range"><span>Years in retirement <strong id="live-years-value"></strong></span><input type="range" id="live-years" min="1" max="60" step="1"></label>
+                  <label class="live-range"><span>Real yield on inflation-adj. bonds <strong id="live-yield-value"></strong></span><input type="range" id="live-yield" min="-3" max="5" step="0.1"></label>
+                  <label class="live-select"><span>Spending rule</span>
+                    <select id="live-rule">
+                      <option value="prorata">All assets equally (rebalancing allowed)</option>
+                      <option value="infl-first">Inflation-adjusted bonds first</option>
+                      <option value="bond-first">Bonds first</option>
+                      <option value="bonds-even">Both bonds equally</option>
+                    </select>
+                  </label>
+                  <label class="live-select"><span>Rebalancing</span>
+                    <select id="live-rebalance">
+                      <option value="1">Monthly</option>
+                      <option value="3">Quarterly</option>
+                      <option value="6">Semi-Annually</option>
+                      <option value="12">Annually</option>
+                      <option value="0">No Rebalancing (Buy &amp; Hold)</option>
+                    </select>
+                  </label>
+                  <label class="live-range"><span>Additional income <strong id="live-income-value"></strong></span><input type="range" id="live-income" min="0" max="100000" step="1000"></label>
+                  <label class="live-range"><span>Income starts after <strong id="live-income-start-value"></strong></span><input type="range" id="live-income-start" min="0" max="30" step="1"></label>
+                  <label class="live-check"><input type="checkbox" id="live-income-adjusted"><span>Raise the income with inflation</span></label>
+                </div>
+              </div>
+            </div>
+            <div class="form-fields" hidden>
+            <div class="field">
+              <label for="initial-portfolio">Initial portfolio size</label>
+              <div class="field-input prefix-dollar">
+                <input type="number" id="initial-portfolio" min="0" step="1000" value="1000000">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="years-retirement">Years in retirement</label>
+              <input type="number" id="years-retirement" min="1" step="1" value="30">
+            </div>
+
+            <div class="field field-wide">
+              <label for="annual-spending">Annual spending, in today's dollars (adjusted for inflation each year of the backtest)</label>
+              <div class="field-input prefix-dollar">
+                <input type="number" id="annual-spending" min="0" step="1000" value="40000">
+              </div>
+            </div>
+
+            <div class="field field-wide">
+              <label for="real-yield">Real yield on inflation-adjusted bonds, APY (can be negative)</label>
+              <div class="field-input suffix-percent">
+                <input type="number" id="real-yield" step="0.1" value="0">
+              </div>
+            </div>
+
 
             <fieldset class="allocation">
               <legend id="alloc-legend">Portfolio allocation</legend>
@@ -296,6 +345,8 @@
               <p class="option-note">Income pays your spending first; only the rest comes out of the portfolio. In a year when income is more than your spending, the extra is added to the portfolio.</p>
             </fieldset>
 
+            </div>
+
             <div class="run-row">
               <button type="button" class="run-button" id="run-backtest" disabled>Run Backtest</button>
               <div class="run-status" id="run-status">Load all three datasets to continue.</div>
@@ -305,50 +356,7 @@
 
         <section class="results-section hidden" id="results-section">
           <h2 class="section-title">3. Results</h2>
-          <div class="results-stats" id="results-stats"></div>
           <div class="results-canvas-card">
-            <div class="spend-slider-row">
-              <div class="spend-slider-head">
-                <label for="spend-slider" class="spend-slider-label">Annual spending <strong id="spend-slider-dollars"></strong> <span id="spend-slider-rate"></span></label>
-                <span class="spend-slider-success" id="spend-slider-success"></span>
-              </div>
-              <input type="range" id="spend-slider" min="0" max="10" step="0.05" value="4">
-              <div class="spend-slider-foot">
-                <span>0%</span>
-                <span class="spend-slider-hint">Drag to rerun the backtest live. While you drag, the vertical axis only grows; it refits when you let go.</span>
-                <label class="spend-slider-max">up to <input type="number" id="spend-slider-max" min="1" max="100" step="1" value="10">% of the starting portfolio</label>
-              </div>
-              <div class="alloc-sliders">
-                <label class="alloc-slider data-stock"><span class="alloc-slider-name"><span class="data-swatch data-stock"></span>Stocks</span><input type="range" id="alloc-slider-stock" min="0" max="100" step="1" value="70"><strong id="alloc-slider-stock-value">70%</strong></label>
-                <label class="alloc-slider data-bond"><span class="alloc-slider-name"><span class="data-swatch data-bond"></span>Bonds</span><input type="range" id="alloc-slider-bond" min="0" max="100" step="1" value="15"><strong id="alloc-slider-bond-value">15%</strong></label>
-                <label class="alloc-slider data-inflation"><span class="alloc-slider-name"><span class="data-swatch data-inflation"></span>Inflation-adj. bonds</span><input type="range" id="alloc-slider-inflation" min="0" max="100" step="1" value="15"><strong id="alloc-slider-inflation-value">15%</strong></label>
-                <p class="spend-slider-hint">Moving one asset shifts the other two in proportion to their size, so the mix always adds up to 100%.</p>
-              </div>
-              <div class="live-settings">
-                <label class="live-range"><span>Years in retirement <strong id="live-years-value"></strong></span><input type="range" id="live-years" min="1" max="60" step="1"></label>
-                <label class="live-range"><span>Real yield on inflation-adj. bonds <strong id="live-yield-value"></strong></span><input type="range" id="live-yield" min="-3" max="5" step="0.1"></label>
-                <label class="live-select"><span>Spending rule</span>
-                  <select id="live-rule">
-                    <option value="prorata">All assets equally (rebalancing allowed)</option>
-                    <option value="infl-first">Inflation-adjusted bonds first</option>
-                    <option value="bond-first">Bonds first</option>
-                    <option value="bonds-even">Both bonds equally</option>
-                  </select>
-                </label>
-                <label class="live-select"><span>Rebalancing</span>
-                  <select id="live-rebalance">
-                    <option value="1">Monthly</option>
-                    <option value="3">Quarterly</option>
-                    <option value="6">Semi-Annually</option>
-                    <option value="12">Annually</option>
-                    <option value="0">No Rebalancing (Buy &amp; Hold)</option>
-                  </select>
-                </label>
-                <label class="live-range"><span>Additional income <strong id="live-income-value"></strong></span><input type="range" id="live-income" min="0" max="100000" step="1000"></label>
-                <label class="live-range"><span>Income starts after <strong id="live-income-start-value"></strong></span><input type="range" id="live-income-start" min="0" max="30" step="1"></label>
-                <label class="live-check"><input type="checkbox" id="live-income-adjusted"><span>Raise the income with inflation</span></label>
-              </div>
-            </div>
             <div class="chart-controls">
               <label class="toggle">
                 <input type="checkbox" id="chart-log-toggle">
@@ -361,6 +369,7 @@
             <canvas id="results-canvas" class="results-canvas"></canvas>
             <div class="chart-tooltip hidden" id="chart-tooltip"></div>
           </div>
+          <div class="results-stats" id="results-stats"></div>
           <div class="cycle-detail-section collapsible hidden" id="cycle-detail-section">
             <div class="cycle-detail-header">
               <button type="button" class="panel-toggle" aria-expanded="true" title="Minimize or expand">

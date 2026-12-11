@@ -302,19 +302,19 @@
     });
   });
 
-  [allocStockInput, allocBondInput, allocInflationInput].forEach((input) => {
-    input.addEventListener('input', () => {
-      // On the optimizer's map these fields only move the "yours" marker,
-      // so a finished map stays put instead of being cleared.
-      if (runMode() === 'optimize' && window.SeqRiskOptimizer && window.SeqRiskOptimizer.hasResults()) {
-        updateAllocTotal();
-        updateRunStatus();
-        window.SeqRiskOptimizer.setYours(currentAlloc());
-        return;
-      }
-      refreshDerivedState();
-    });
-  });
+  // On the optimizer's map the allocation only moves the "yours" marker,
+  // so a finished map stays put instead of being cleared.
+  function onAllocInput() {
+    if (runMode() === 'optimize' && window.SeqRiskOptimizer && window.SeqRiskOptimizer.hasResults()) {
+      updateAllocTotal();
+      updateRunStatus();
+      syncControls();
+      window.SeqRiskOptimizer.setYours(currentAlloc());
+      return;
+    }
+    refreshDerivedState();
+  }
+  [allocStockInput, allocBondInput, allocInflationInput].forEach((input) => input.addEventListener('input', onAllocInput));
 
   function currentAlloc() {
     return [Number(allocStockInput.value) || 0, Number(allocBondInput.value) || 0, Number(allocInflationInput.value) || 0];
@@ -356,6 +356,7 @@
   function applyMode() {
     const optimize = runMode() === 'optimize';
     runButton.textContent = optimize ? 'Find Best Allocation' : 'Run Backtest';
+    runButton.parentElement.classList.toggle('auto', !optimize);
     allocLegendEl.textContent = optimize
       ? 'Your allocation (marked on the map for comparison)'
       : 'Portfolio allocation';
@@ -378,20 +379,18 @@
     updateCommonRangeDisplay();
     updateAllocTotal();
     updateRunStatus();
-    if (liveRerunFromForm()) return;
+    syncControls();
+    if (runMode() === 'backtest') {
+      const ready = !readinessBlocker();
+      const showing = lastRunTimelineRaw && !resultsSection.classList.contains('hidden');
+      if (ready && showing) { scheduleLive(); return; } // rerun on the loaded data
+      if (ready) { runNow(); return; } // first run once everything's in, or back from the optimizer
+      if (showing) return; // keep the last results up while something's missing
+    }
+    showSuccess(null);
     resultsSection.classList.add('hidden'); // stale results no longer match the current inputs
     optimizeSection.classList.add('hidden');
     if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.cancel();
-  }
-
-  // Once a backtest is showing, a form change reruns it (live) instead of
-  // clearing it. While the form is mid-edit and not valid (a blank box,
-  // allocation not at 100%), the last results stay up and the status line
-  // says what's missing.
-  function liveRerunFromForm() {
-    if (!lastRunTimelineRaw || runMode() !== 'backtest' || resultsSection.classList.contains('hidden')) return false;
-    if (!readinessBlocker()) scheduleLive(readConfig());
-    return true;
   }
 
   // The backtest can only run over dates where all three uploads overlap —
@@ -448,7 +447,8 @@
       runStatusEl.textContent = reason;
       runStatusEl.classList.remove('ready');
     } else {
-      runStatusEl.textContent = '✓ Ready to run.';
+      // A backtest runs by itself; only the optimizer waits for its button.
+      runStatusEl.textContent = runMode() === 'optimize' ? '✓ Ready to run.' : '';
       runStatusEl.classList.add('ready');
     }
   }
@@ -562,7 +562,8 @@
   // Backtest engine
   // ---------------------------------------------------------------------
 
-  runButton.addEventListener('click', () => {
+  runButton.addEventListener('click', () => runNow());
+  function runNow() {
     const blocker = readinessBlocker();
     if (blocker) return; // button should already be disabled in this case
 
@@ -593,7 +594,7 @@
     }
 
     renderResults(run, config);
-  });
+  }
 
   // Everything the backtest and the optimizer need from the form.
   // Rebalancing only applies to the pro-rata rule; the bonds-first rules
@@ -848,7 +849,8 @@
     lastRunTimeline = run.timeline;
     lastRunConfig = config;
     lastRunTimelineRaw = run.rawTimeline;
-    updateSpendSlider(config, successRate);
+    syncControls();
+    showSuccess(successRate);
     if (live) {
       if (pinnedCycle) {
         const collapsed = cycleDetailSection.classList.contains('collapsed');
@@ -873,24 +875,44 @@
   }
 
   // ---------------------------------------------------------------------
-  // Live spending slider
+  // Live settings panel
   // ---------------------------------------------------------------------
 
-  // Reruns the whole backtest as the slider moves: every rolling period is
-  // re-simulated (a few milliseconds even on the 1790+ data), so nothing
-  // is precomputed. The slider works in withdrawal rate (% of the starting
-  // portfolio); its top end is the number box next to it, and it widens
-  // itself to fit any spending typed into the form.
+  // Every setting is a control in this panel. Each one writes its (hidden)
+  // form field and calls refreshDerivedState, which reruns the backtest
+  // from the form, so the form stays the one record of the settings (the
+  // optimizer reads it too). A rerun re-simulates every rolling period, a
+  // few milliseconds even on the 1790+ data, so nothing is precomputed;
+  // changes made between two frames run once.
+  const livePortfolio = document.getElementById('live-portfolio');
+  const livePortfolioValue = document.getElementById('live-portfolio-value');
   const spendSlider = document.getElementById('spend-slider');
   const spendSliderMax = document.getElementById('spend-slider-max');
   const spendDollarsEl = document.getElementById('spend-slider-dollars');
   const spendRateEl = document.getElementById('spend-slider-rate');
   const spendSuccessEl = document.getElementById('spend-slider-success');
-  let spendFrame = 0;
-  // While a pointer drags the slider: the axis range so far, which only
-  // ever grows, so the lines visibly move instead of the axis refitting
-  // under them. Cleared (and the chart refit) on release.
+  const liveYears = document.getElementById('live-years');
+  const liveYearsValue = document.getElementById('live-years-value');
+  const liveYield = document.getElementById('live-yield');
+  const liveYieldValue = document.getElementById('live-yield-value');
+  const liveRule = document.getElementById('live-rule');
+  const liveRebalance = document.getElementById('live-rebalance');
+  const liveIncome = document.getElementById('live-income');
+  const liveIncomeValue = document.getElementById('live-income-value');
+  const liveIncomeStart = document.getElementById('live-income-start');
+  const liveIncomeStartValue = document.getElementById('live-income-start-value');
+  const liveIncomeAdjusted = document.getElementById('live-income-adjusted');
+  const ALLOC_KEYS = ['allocStock', 'allocBond', 'allocInflation'];
+  const allocSliders = ['stock', 'bond', 'inflation'].map((k) => document.getElementById(`alloc-slider-${k}`));
+  const allocSliderValues = ['stock', 'bond', 'inflation'].map((k) => document.getElementById(`alloc-slider-${k}-value`));
+
+  let liveFrame = 0;
+  // While a pointer drags a slider: the axis range so far, which only ever
+  // grows, so the lines visibly move instead of the axis refitting under
+  // them. Cleared (and the chart refit) on release.
   let dragExtents = null;
+  // The mix when an allocation drag began (see the allocation sliders).
+  let allocAtDragStart = null;
 
   function chartExtents(cycles) {
     const e = trajectoryExtents(cycles);
@@ -903,25 +925,70 @@
     return dragExtents;
   }
 
-  // Puts every live control in step with the config just shown, whichever
-  // control or form field changed it. The control being dragged or typed in
-  // is left alone, so the browser's own value isn't fought with mid-edit.
-  function updateSpendSlider(config, successRate) {
+  function scheduleLive() {
+    if (!liveFrame) liveFrame = requestAnimationFrame(flushLive);
+  }
+
+  function flushLive() {
+    liveFrame = 0;
+    if (!lastRunTimelineRaw || runMode() !== 'backtest' || readinessBlocker()) return;
+    const config = readConfig();
+    const run = runAllCycles(lastRunTimelineRaw, config);
+    if (!run.error) renderResults(run, config, { live: true });
+    if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.setYours(currentAlloc());
+  }
+
+  // Starting portfolio: a log scale from $10k to $20M, so every size gets
+  // the same room, snapped to two significant digits ($1.0M, $1.1M, $250k).
+  const PORT_LOG_MIN = 4;
+  const PORT_LOG_SPAN = Math.log10(2e7) - PORT_LOG_MIN;
+  const portToPos = (p) => Math.round(((Math.log10(Math.max(1e4, Math.min(2e7, p))) - PORT_LOG_MIN) / PORT_LOG_SPAN) * 1000);
+  function posToPort(pos) {
+    const raw = Math.pow(10, PORT_LOG_MIN + (pos / 1000) * PORT_LOG_SPAN);
+    const unit = Math.pow(10, Math.floor(Math.log10(raw)) - 1);
+    return Math.round(raw / unit) * unit;
+  }
+
+  function showAlloc(alloc) {
+    alloc.forEach((v, i) => {
+      allocSliders[i].value = v;
+      allocSliderValues[i].textContent = `${v}%`;
+    });
+  }
+
+  function showSuccess(rate) {
+    if (rate === null) { spendSuccessEl.innerHTML = ''; return; }
+    const cls = rate >= 80 ? 'good' : rate < 50 ? 'bad' : '';
+    spendSuccessEl.innerHTML = `Success rate <strong class="${cls}">${rate.toFixed(1)}%</strong>`;
+  }
+
+  // Puts every control in step with the form. The control being dragged is
+  // left alone, so the browser's own value isn't fought with mid-drag.
+  function syncControls() {
+    const config = readConfig();
+    if (!(config.initialPortfolio > 0)) return;
     const active = document.activeElement;
     const set = (el, v) => { if (el !== active) el.value = v; };
-    const rate = config.initialPortfolio > 0 ? (config.annualSpending / config.initialPortfolio) * 100 : 0;
+
+    set(livePortfolio, portToPos(config.initialPortfolio));
+    livePortfolioValue.textContent = formatDollars(config.initialPortfolio);
+
+    const rate = (config.annualSpending / config.initialPortfolio) * 100;
     const max = Math.max(Number(spendSliderMax.value) || 10, Math.ceil(rate));
     spendSliderMax.value = max;
     spendSlider.max = max;
     set(spendSlider, rate);
-    if (!allocSliders.includes(active)) showAlloc(ALLOC_KEYS.map((k) => config[k]));
     spendDollarsEl.textContent = `${formatDollars(config.annualSpending)}/yr`;
-    spendRateEl.textContent = `(${rate.toFixed(2)}% of ${formatDollarsCompact(config.initialPortfolio)})`;
-    const cls = successRate >= 80 ? 'good' : successRate < 50 ? 'bad' : '';
-    spendSuccessEl.innerHTML = `Success rate <strong class="${cls}">${successRate.toFixed(1)}%</strong>`;
+    spendRateEl.textContent = `(${rate.toFixed(2)}% of the starting portfolio)`;
 
-    const yearsMax = Math.min(100, Math.floor((lastRunTimelineRaw.keys.length - 1) / 12));
-    liveYears.max = Math.max(yearsMax, config.years);
+    if (!allocSliders.includes(active)) showAlloc(currentAlloc());
+
+    let yearsMax = 100;
+    if (stock && bond && inflation) {
+      const range = commonRange();
+      if (!range.invalid) yearsMax = Math.min(100, Math.floor((range.end - range.start) / MS_PER_YEAR));
+    }
+    liveYears.max = Math.max(1, yearsMax);
     set(liveYears, config.years);
     liveYearsValue.textContent = `${config.years} years`;
     set(liveYield, config.realYieldApyPct);
@@ -942,56 +1009,45 @@
     liveIncomeAdjusted.disabled = !income;
   }
 
-  // Each slider sends only what it changed; changes made between two
-  // frames are merged and run once, on top of the last run's settings.
-  let pendingPatch = null;
-  function scheduleLive(patch) {
-    pendingPatch = { ...pendingPatch, ...patch };
-    if (!spendFrame) spendFrame = requestAnimationFrame(flushLive);
-  }
-
-  function flushLive() {
-    spendFrame = 0;
-    if (!pendingPatch || !lastRunConfig || !lastRunTimelineRaw) return;
-    const config = { ...lastRunConfig, ...pendingPatch };
-    pendingPatch = null;
-    // Keep the form in step, so a later Run matches what's shown.
-    // (Not the field being typed in: rewriting "70." as "70" would eat the dot.)
-    const set = (el, v) => { if (el !== document.activeElement) el.value = v; };
-    set(spendingInput, config.annualSpending);
-    set(allocStockInput, config.allocStock);
-    set(allocBondInput, config.allocBond);
-    set(allocInflationInput, config.allocInflation);
-    updateAllocTotal();
-    const run = runAllCycles(lastRunTimelineRaw, config);
-    if (!run.error) renderResults(run, config, { live: true });
-    if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.setYours([config.allocStock, config.allocBond, config.allocInflation]);
-  }
-
-  spendSlider.addEventListener('input', () => {
-    if (!lastRunConfig) return;
-    scheduleLive({ annualSpending: Math.round((Number(spendSlider.value) / 100) * lastRunConfig.initialPortfolio) });
+  const toForm = (control, event, write) => control.addEventListener(event, () => {
+    write();
+    refreshDerivedState();
+  });
+  // Spending is set as a withdrawal rate and kept in dollars, so moving the
+  // starting portfolio leaves your spending as it is (its rate changes).
+  toForm(livePortfolio, 'input', () => { initialPortfolioInput.value = posToPort(Number(livePortfolio.value)); });
+  toForm(spendSlider, 'input', () => {
+    spendingInput.value = Math.round((Number(spendSlider.value) / 100) * Number(initialPortfolioInput.value));
+  });
+  toForm(liveYears, 'input', () => { yearsInput.value = liveYears.value; });
+  toForm(liveYield, 'input', () => { realYieldInput.value = liveYield.value; });
+  toForm(liveRebalance, 'change', () => { rebalanceFreqInput.value = liveRebalance.value; });
+  toForm(liveIncome, 'input', () => {
+    incomeAmountInput.value = Number(liveIncome.value) || ''; // 0 = none, as a blank box is
+  });
+  toForm(liveIncomeStart, 'input', () => { incomeStartInput.value = liveIncomeStart.value; });
+  toForm(liveIncomeAdjusted, 'change', () => { incomeAdjustedInput.checked = liveIncomeAdjusted.checked; });
+  toForm(liveRule, 'change', () => {
+    document.querySelector(`input[name="withdrawal-rule"][value="${liveRule.value}"]`).checked = true;
+    applyRule();
+  });
+  spendSliderMax.addEventListener('change', () => {
+    const max = Math.min(100, Math.max(1, Number(spendSliderMax.value) || 10));
+    spendSliderMax.value = max;
+    spendSlider.max = max;
+    if (Number(spendSlider.value) > max) {
+      spendSlider.value = max;
+      spendingInput.value = Math.round((max / 100) * Number(initialPortfolioInput.value));
+      refreshDerivedState();
+    }
   });
 
   // Allocation sliders. Moving one splits the rest between the other two
   // in the proportion they had when the drag began (evenly if both were
   // 0), so dragging one to 100% and back restores the original mix.
-  const ALLOC_KEYS = ['allocStock', 'allocBond', 'allocInflation'];
-  const allocSliders = ['stock', 'bond', 'inflation'].map((k) => document.getElementById(`alloc-slider-${k}`));
-  const allocSliderValues = ['stock', 'bond', 'inflation'].map((k) => document.getElementById(`alloc-slider-${k}-value`));
-  let allocAtDragStart = null;
-
-  function showAlloc(alloc) {
-    alloc.forEach((v, i) => {
-      allocSliders[i].value = v;
-      allocSliderValues[i].textContent = `${v}%`;
-    });
-  }
-
   allocSliders.forEach((slider, i) => {
     slider.addEventListener('input', () => {
-      if (!lastRunConfig) return;
-      const base = allocAtDragStart || ALLOC_KEYS.map((k) => lastRunConfig[k]);
+      const base = allocAtDragStart || currentAlloc();
       const v = Math.round(Number(slider.value));
       const [j, k] = [0, 1, 2].filter((x) => x !== i);
       const rest = 100 - v;
@@ -1002,67 +1058,24 @@
       alloc[j] = a;
       alloc[k] = rest - a;
       showAlloc(alloc);
-      scheduleLive({ allocStock: alloc[0], allocBond: alloc[1], allocInflation: alloc[2] });
+      [allocStockInput.value, allocBondInput.value, allocInflationInput.value] = alloc;
+      onAllocInput();
     });
   });
 
-  spendSliderMax.addEventListener('change', () => {
-    const max = Math.min(100, Math.max(1, Number(spendSliderMax.value) || 10));
-    spendSliderMax.value = max;
-    spendSlider.max = max;
-    if (Number(spendSlider.value) > max && lastRunConfig) {
-      spendSlider.value = max;
-      scheduleLive({ annualSpending: Math.round((max / 100) * lastRunConfig.initialPortfolio) });
-    }
-  });
-
-  // The other settings: each writes its form field and lets the form's own
-  // live rerun (liveRerunFromForm) take it from there, so the two never
-  // disagree.
-  const liveYears = document.getElementById('live-years');
-  const liveYearsValue = document.getElementById('live-years-value');
-  const liveYield = document.getElementById('live-yield');
-  const liveYieldValue = document.getElementById('live-yield-value');
-  const liveRule = document.getElementById('live-rule');
-  const liveRebalance = document.getElementById('live-rebalance');
-  const liveIncome = document.getElementById('live-income');
-  const liveIncomeValue = document.getElementById('live-income-value');
-  const liveIncomeStart = document.getElementById('live-income-start');
-  const liveIncomeStartValue = document.getElementById('live-income-start-value');
-  const liveIncomeAdjusted = document.getElementById('live-income-adjusted');
-
-  const toForm = (control, field, event, write) => control.addEventListener(event, () => {
-    if (write) write(); else field.value = control.value;
-    refreshDerivedState();
-  });
-  toForm(liveYears, yearsInput, 'input');
-  toForm(liveYield, realYieldInput, 'input');
-  toForm(liveRebalance, rebalanceFreqInput, 'change');
-  toForm(liveIncome, incomeAmountInput, 'input', () => {
-    incomeAmountInput.value = Number(liveIncome.value) || ''; // 0 = none, as a blank box is
-  });
-  toForm(liveIncomeStart, incomeStartInput, 'input');
-  toForm(liveIncomeAdjusted, incomeAdjustedInput, 'change', () => {
-    incomeAdjustedInput.checked = liveIncomeAdjusted.checked;
-  });
-  toForm(liveRule, null, 'change', () => {
-    document.querySelector(`input[name="withdrawal-rule"][value="${liveRule.value}"]`).checked = true;
-    applyRule();
-  });
-
-  [spendSlider, ...allocSliders, liveYears, liveYield, liveIncome, liveIncomeStart].forEach((slider) => slider.addEventListener('pointerdown', () => {
-    if (lastRunCycles) dragExtents = trajectoryExtents(lastRunCycles);
-    if (lastRunConfig) allocAtDragStart = ALLOC_KEYS.map((k) => lastRunConfig[k]);
+  const dragSliders = [livePortfolio, spendSlider, ...allocSliders, liveYears, liveYield, liveIncome, liveIncomeStart];
+  dragSliders.forEach((slider) => slider.addEventListener('pointerdown', () => {
+    if (lastRunCycles && !resultsSection.classList.contains('hidden')) dragExtents = trajectoryExtents(lastRunCycles);
+    allocAtDragStart = currentAlloc();
   }));
   const endDrag = () => {
     allocAtDragStart = null;
     if (!dragExtents) return;
     dragExtents = null;
-    if (spendFrame) cancelAnimationFrame(spendFrame);
-    pendingPatch = pendingPatch || {};
+    if (liveFrame) cancelAnimationFrame(liveFrame);
     flushLive(); // final values, axis refit
   };
-  [spendSlider, ...allocSliders, liveYears, liveYield, liveIncome, liveIncomeStart].forEach((slider) => slider.addEventListener('change', endDrag));
+  dragSliders.forEach((slider) => slider.addEventListener('change', endDrag));
   window.addEventListener('pointerup', endDrag);
 
   // One sentence on the spending rule and any extra income, shared with

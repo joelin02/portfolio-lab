@@ -1855,3 +1855,11 @@
 @media (max-width: 700px) {
   #view-seq .live-settings { grid-template-columns: 1fr; }
 }
+
+/* Slider-only settings: the panel lives in section 2, the form fields
+   behind it stay hidden as the page's state. */
+#view-seq .live-panel .spend-slider-row { border-bottom: 0; margin-bottom: 0; padding: 0; }
+#view-seq .spend-slider-head-2 { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+#view-seq #live-portfolio { width: 100%; margin: 0; accent-color: var(--series-stock); cursor: pointer; }
+#view-seq .run-row.auto .run-button { display: none; }
+#view-seq .results-canvas-card + .results-stats { margin-top: 16px; }
