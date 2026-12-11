@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="chart/style.css">
   <link rel="stylesheet" href="sequence-risk/style.css">
+  <link rel="stylesheet" href="data/data.css">
 </head>
 <body>
   <nav class="topbar">
@@ -16,71 +17,101 @@
         <a class="tab" role="tab" id="tab-chart" href="#/chart" aria-controls="view-chart">Stock chart</a>
         <a class="tab" role="tab" id="tab-seq" href="#/sequence-risk" aria-controls="view-seq">Sequence risk</a>
       </div>
+      <button type="button" class="data-chip hidden" id="data-chip" aria-haspopup="dialog" aria-expanded="false" aria-controls="data-popover">
+        <span class="data-chip-dots" aria-hidden="true"><span class="dot-stock"></span><span class="dot-bond"></span><span class="dot-inflation"></span></span>
+        <span id="data-chip-text">Data</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
     </div>
+    <section class="data-popover hidden" id="data-popover" role="dialog" aria-label="Historical data">
+      <div class="data-popover-head">
+        <h2>Historical data</h2>
+        <span>Used by both tabs. Drop new files anywhere here.</span>
+      </div>
+      <div class="data-panel-slot" id="popover-slot"></div>
+      <div class="data-popover-done"><button type="button" class="open-button" id="data-done">Done</button></div>
+    </section>
   </nav>
 
-  <div class="lab-shared" id="lab-data">
-        <section class="data-section">
-          <h2 class="section-title">Historical data</h2>
-          <p class="data-note">Load a monthly stock index, bond index and inflation index (CSV: date, value). Both tabs use them.</p>
-          <div class="upload-row">
-            <label class="file-upload data-stock">
-              <input type="file" id="csv-stock" accept=".csv,text/csv">
-              <span id="label-stock">Load stock data</span>
-            </label>
-            <label class="file-upload data-bond">
-              <input type="file" id="csv-bond" accept=".csv,text/csv">
-              <span id="label-bond">Load bond data</span>
-            </label>
-            <label class="file-upload data-inflation">
-              <input type="file" id="csv-inflation" accept=".csv,text/csv">
-              <span id="label-inflation">Load inflation data</span>
-            </label>
-          </div>
-
-          <div class="data-status">
-            <div class="data-card data-stock hidden" id="status-stock">
-              <div class="data-card-header">
-                <span class="data-swatch"></span>
-                <span class="data-card-title">Stocks</span>
-                <span class="data-card-filename" id="status-stock-name"></span>
-              </div>
-              <div class="data-card-range" id="status-stock-range"></div>
-            </div>
-            <div class="data-card data-bond hidden" id="status-bond">
-              <div class="data-card-header">
-                <span class="data-swatch"></span>
-                <span class="data-card-title">Bonds</span>
-                <span class="data-card-filename" id="status-bond-name"></span>
-              </div>
-              <div class="data-card-range" id="status-bond-range"></div>
-            </div>
-            <div class="data-card data-inflation hidden" id="status-inflation">
-              <div class="data-card-header">
-                <span class="data-swatch"></span>
-                <span class="data-card-title">Inflation</span>
-                <span class="data-card-filename" id="status-inflation-name"></span>
-              </div>
-              <div class="data-card-range" id="status-inflation-range"></div>
-            </div>
-          </div>
-
-          <div class="common-range hidden" id="common-range"></div>
-        </section>
-  </div>
+  <section class="view view-data" id="view-data" hidden>
+    <div class="data-screen">
+      <div class="data-screen-head">
+        <h1>Load your historical data</h1>
+        <p>Three monthly CSV files, each a date and a value: a stock index, a bond index and an inflation index. You load them once here; the stock chart and the sequence-risk backtest both use them.</p>
+      </div>
+      <label class="drop-zone" id="drop-zone">
+        <input type="file" id="csv-multi" accept=".csv,text/csv" multiple>
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span class="drop-zone-title">Drop all three files here, or <u>choose files</u></span>
+        <span class="drop-zone-hint">Each file is matched by its name (stock, bond, inflation or cpi). Drop a file on a row below to put it there instead.</span>
+      </label>
+      <div class="data-panel-slot" id="screen-slot">
+    <div class="data-panel" id="data-panel">
+      <div class="data-row" data-key="stock" id="row-stock">
+        <span class="data-dot dot-stock" aria-hidden="true"></span>
+        <span class="data-row-text">
+          <span class="data-row-name">Stocks <span class="data-row-file" id="file-stock"></span></span>
+          <span class="data-row-meta" id="meta-stock">Not loaded yet</span>
+        </span>
+        <span class="data-row-check" id="check-stock" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>
+        <label class="data-row-button" id="button-stock">
+          <input type="file" id="csv-stock" accept=".csv,text/csv">
+          <span id="button-text-stock">Choose file</span>
+        </label>
+      </div>
+      <div class="data-row" data-key="bond" id="row-bond">
+        <span class="data-dot dot-bond" aria-hidden="true"></span>
+        <span class="data-row-text">
+          <span class="data-row-name">Bonds <span class="data-row-file" id="file-bond"></span></span>
+          <span class="data-row-meta" id="meta-bond">Not loaded yet</span>
+        </span>
+        <span class="data-row-check" id="check-bond" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>
+        <label class="data-row-button" id="button-bond">
+          <input type="file" id="csv-bond" accept=".csv,text/csv">
+          <span id="button-text-bond">Choose file</span>
+        </label>
+      </div>
+      <div class="data-row" data-key="inflation" id="row-inflation">
+        <span class="data-dot dot-inflation" aria-hidden="true"></span>
+        <span class="data-row-text">
+          <span class="data-row-name">Inflation <span class="data-row-file" id="file-inflation"></span></span>
+          <span class="data-row-meta" id="meta-inflation">Not loaded yet</span>
+        </span>
+        <span class="data-row-check" id="check-inflation" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>
+        <label class="data-row-button" id="button-inflation">
+          <input type="file" id="csv-inflation" accept=".csv,text/csv">
+          <span id="button-text-inflation">Choose file</span>
+        </label>
+      </div>
+      <p class="data-overlap hidden" id="data-overlap"></p>
+      <div class="data-panel-foot">
+        <label class="data-remember">
+          <input type="checkbox" id="data-remember" checked>
+          <span>Remember on this device <small>(kept in this browser only, never uploaded)</small></span>
+        </label>
+        <button type="button" class="data-clear hidden" id="data-clear">Clear all data</button>
+      </div>
+    </div>
+      </div>
+      <div class="data-screen-open">
+        <span class="data-screen-status" id="data-screen-status">Load all three files to continue.</span>
+        <button type="button" class="open-button" data-open="#/chart" disabled>Open the stock chart</button>
+        <button type="button" class="open-button" data-open="#/sequence-risk" disabled>Open sequence risk</button>
+      </div>
+    </div>
+  </section>
 
   <section class="view" id="view-chart" role="tabpanel" aria-labelledby="tab-chart">
     <div class="page">
         <header class="header">
           <h1>Stock Data Visualizer</h1>
           <p class="subtitle">
-            Stocks, bonds and inflation from the data below, on one chart: in today's dollars
+            Stocks, bonds and inflation from your loaded data, on one chart: in today's dollars
             (adjusted for inflation) or as loaded. Hover to see a point, or click and drag to compare the change between two
             dates. Two finger left and right drag changes the window you're viewing the data. Two
             finger pinch changes the range.
           </p>
         </header>
-        <div class="lab-data-slot"></div>
 
         <div class="controls">
           <label class="toggle">
@@ -214,7 +245,7 @@
             and bad years came in.
           </p>
           <ol class="how-to">
-            <li>Load three monthly CSV files (date, value) below: a stock index, a bond index, and an inflation index.</li>
+            <li>The stock, bond and inflation data you loaded are used here. Change them any time with the Data button at the top right.</li>
             <li>Move the sliders: starting amount, spending, allocation, years and the rest. The backtest reruns as you drag.</li>
             <li>Read the success rate, hover the chart, and click any line for its month-by-month numbers.</li>
           </ol>
@@ -223,7 +254,6 @@
           </p>
         </header>
 
-        <div class="lab-data-slot"></div>
 
 
         <div class="workspace">
