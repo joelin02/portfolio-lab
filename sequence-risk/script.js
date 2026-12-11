@@ -387,7 +387,6 @@
       if (ready) { runNow(); return; } // first run once everything's in, or back from the optimizer
       if (showing) return; // keep the last results up while something's missing
     }
-    showSuccess(null);
     resultsSection.classList.add('hidden'); // stale results no longer match the current inputs
     optimizeSection.classList.add('hidden');
     if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.cancel();
@@ -712,9 +711,28 @@
     let failed = false;
     let failedAtMonth = null;
 
+    // Risk stats of the investment mix itself: time-weighted monthly
+    // returns after inflation, so withdrawals don't count as losses. Once
+    // the money is gone the target mix stands in for the weights.
+    const target = [config.allocStock / 100, config.allocBond / 100, config.allocInflation / 100];
+    let rSum = 0, rSq = 0, rDownSq = 0, rN = 0;
+    let idx = 1, idxPeak = 1, mixMaxDD = 0;
+    // Deepest fall of the balance itself (withdrawals included) from its
+    // highest point so far: 100% for a period that ran out of money.
+    let balPeak = config.initialPortfolio, balMaxDD = 0;
+
     for (let m = 0; m < cycleMonths; m++) {
       if (m > 0) {
         const si = startIdx + m - 1;
+        const tot = b[0] + b[1] + b[2];
+        const w = tot > 0 && b[0] >= 0 && b[1] >= 0 && b[2] >= 0 ? [b[0] / tot, b[1] / tot, b[2] / tot] : target;
+        const r = w[0] * stockReturns[si] + w[1] * bondReturns[si] + w[2] * synthReturns[si];
+        const real = (1 + r) / inflGrowth[si] - 1;
+        rSum += real; rSq += real * real; rN++;
+        if (real < 0) rDownSq += real * real;
+        idx *= 1 + real;
+        if (idx > idxPeak) idxPeak = idx;
+        else if (1 - idx / idxPeak > mixMaxDD) mixMaxDD = 1 - idx / idxPeak;
         b[0] *= 1 + stockReturns[si];
         b[1] *= 1 + bondReturns[si];
         b[2] *= 1 + synthReturns[si];
@@ -727,6 +745,8 @@
 
       const totalAfterWithdrawal = b[0] + b[1] + b[2];
       trajectory[m + 1] = totalAfterWithdrawal;
+      if (totalAfterWithdrawal > balPeak) balPeak = totalAfterWithdrawal;
+      else balMaxDD = Math.max(balMaxDD, Math.min(1, 1 - totalAfterWithdrawal / balPeak));
       if (totalAfterWithdrawal <= 0 && !failed) {
         failed = true;
         failedAtMonth = m; // first month it happened — matches timeline index startIdx + m
@@ -760,7 +780,21 @@
       }
     }
 
-    return { trajectory, endingBalance: trajectory[cycleMonths], failed, failedAtMonth };
+    let risk = null;
+    if (rN > 1) {
+      const mean = rSum / rN;
+      const sd = Math.sqrt(Math.max(0, rSq / rN - mean * mean));
+      const down = Math.sqrt(rDownSq / rN);
+      const cagr = Math.pow(idx, 12 / rN) - 1;
+      risk = {
+        cagr,
+        sharpe: sd > 0 ? (mean * 12) / (sd * Math.sqrt(12)) : null,
+        sortino: down > 0 ? (mean * 12) / (down * Math.sqrt(12)) : null,
+        mar: mixMaxDD > 0 ? cagr / mixMaxDD : null,
+        maxDD: mixMaxDD,
+      };
+    }
+    return { trajectory, endingBalance: trajectory[cycleMonths], failed, failedAtMonth, risk, balMaxDD };
   }
 
   // Rolls the cycle start forward one month at a time — exactly the
@@ -850,7 +884,7 @@
     lastRunConfig = config;
     lastRunTimelineRaw = run.rawTimeline;
     syncControls();
-    showSuccess(successRate);
+    showChartStats(cycles, successRate, { min, max, avg });
     if (live) {
       if (pinnedCycle) {
         const collapsed = cycleDetailSection.classList.contains('collapsed');
@@ -890,7 +924,7 @@
   const spendSliderMax = document.getElementById('spend-slider-max');
   const spendDollarsEl = document.getElementById('spend-slider-dollars');
   const spendRateEl = document.getElementById('spend-slider-rate');
-  const spendSuccessEl = document.getElementById('spend-slider-success');
+  const chartStatsEl = document.getElementById('chart-stats');
   const liveYears = document.getElementById('live-years');
   const liveYearsValue = document.getElementById('live-years-value');
   const liveYield = document.getElementById('live-yield');
@@ -956,10 +990,51 @@
     });
   }
 
-  function showSuccess(rate) {
-    if (rate === null) { spendSuccessEl.innerHTML = ''; return; }
+  // The figures that sit on top of the chart. Each risk ratio is worked
+  // out per period, then the median period's value is shown.
+  function showChartStats(cycles, rate, { min, max, avg }) {
+    const med = (vals) => {
+      const v = vals.filter((x) => x !== null && Number.isFinite(x)).sort(d3.ascending);
+      return v.length ? d3.quantileSorted(v, 0.5) : null;
+    };
+    const ends = cycles.map((c) => c.endingBalance);
+    const risks = cycles.map((c) => c.risk).filter(Boolean);
+    const pick = (k) => med(risks.map((r) => r[k]));
+    const pct = (v) => (v === null ? '–' : `${(v * 100).toFixed(1)}%`);
+    const ratio = (v) => (v === null ? '–' : v.toFixed(2));
+    const balDD = cycles.map((c) => c.balMaxDD).sort(d3.ascending);
     const cls = rate >= 80 ? 'good' : rate < 50 ? 'bad' : '';
-    spendSuccessEl.innerHTML = `Success rate <strong class="${cls}">${rate.toFixed(1)}%</strong>`;
+    const tile = (label, value, tip, extra = '') =>
+      `<div class="cs-tile ${extra}" title="${tip}"><span class="cs-label">${label}</span><span class="cs-value">${value}</span></div>`;
+    chartStatsEl.innerHTML = `
+      <div class="cs-group">
+        ${tile('Success rate', `<strong class="${cls}">${rate.toFixed(1)}%</strong>`, 'Share of starting months whose money lasted the whole retirement.', 'cs-big')}
+      </div>
+      <div class="cs-group">
+        <span class="cs-group-title">Ending balance</span>
+        <div class="cs-tiles">
+        ${tile('Min', formatDollarsCompact(min), 'Lowest balance at the end of retirement, in dollars of that day.')}
+        ${tile('Median', formatDollarsCompact(med(ends)), 'Half the periods ended above this, half below.')}
+        ${tile('Average', formatDollarsCompact(avg), 'Mean ending balance across all periods.')}
+        ${tile('Max', formatDollarsCompact(max), 'Highest balance at the end of retirement.')}
+        </div>
+      </div>
+      <div class="cs-group">
+        <span class="cs-group-title">Balance drop from peak</span>
+        <div class="cs-tiles">
+        ${tile('Median', pct(d3.quantileSorted(balDD, 0.5)), 'Deepest fall of the balance from its high point, spending included. Median period.')}
+        ${tile('Worst', pct(balDD[balDD.length - 1]), 'Deepest fall of the balance in any period (100% = ran out).')}
+        </div>
+      </div>
+      <div class="cs-group">
+        <span class="cs-group-title" title="Worked out for each period, then the median period is shown">Mix after inflation · median</span>
+        <div class="cs-tiles">
+        ${tile('Return', pct(pick('cagr')), 'Yearly return of the mix after inflation (time-weighted, so spending does not count as a loss).')}
+        ${tile('Sharpe', ratio(pick('sharpe')), 'Yearly real return ÷ yearly volatility. Inflation stands in for the risk-free rate.')}
+        ${tile('Sortino', ratio(pick('sortino')), 'Like Sharpe, but only months that lost money count as risk.')}
+        ${tile('MAR', ratio(pick('mar')), 'Yearly real return ÷ the mix\'s deepest fall from a peak.')}
+        </div>
+      </div>`;
   }
 
   // Puts every control in step with the form. The control being dragged is
@@ -1777,7 +1852,9 @@
     const dpr = window.devicePixelRatio || 1;
     const cssWidth = resultsCanvas.parentElement.clientWidth - 16;
     // Most of the window: the settings sit beside the chart, not above it.
-    const cssHeight = Math.round(Math.max(380, Math.min(900, window.innerHeight - 190)));
+    // The canvas's own top within its card (under the controls and the
+    // stats strip) plus the page header and section title above the card.
+    const cssHeight = Math.round(Math.max(380, Math.min(900, window.innerHeight - resultsCanvas.offsetTop - 140)));
     resultsCanvas.style.width = cssWidth + 'px';
     resultsCanvas.style.height = cssHeight + 'px';
     resultsCanvas.width = Math.round(cssWidth * dpr);

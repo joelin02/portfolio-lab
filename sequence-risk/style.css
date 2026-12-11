@@ -1922,3 +1922,40 @@
 /* In the sidebar the optimizer's button sits right under the mode choice. */
 #view-seq .workspace .mode-field { order: -2; }
 #view-seq .workspace .run-row { order: -1; }
+
+/* Key figures across the top of the chart */
+#view-seq .chart-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px 0;
+  margin: 0 8px 12px;
+  padding: 10px 4px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .chart-stats .cs-group {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0 14px;
+  border-left: 1px solid var(--border);
+  position: relative;
+}
+#view-seq .chart-stats .cs-group:first-child { border-left: 0; padding-left: 6px; }
+#view-seq .chart-stats .cs-tiles { display: flex; gap: 14px; }
+#view-seq .chart-stats .cs-group-title {
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#view-seq .chart-stats .cs-tile { display: flex; flex-direction: column; cursor: help; }
+#view-seq .chart-stats .cs-label { font-size: 12px; color: var(--text-secondary); }
+#view-seq .chart-stats .cs-value { font-size: 17px; font-weight: 600; color: var(--text-primary); }
+#view-seq .chart-stats .cs-big .cs-value { font-size: 30px; line-height: 1.1; }
+#view-seq .chart-stats .cs-big .cs-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+#view-seq .chart-stats strong.good { color: #90e58c; }
+#view-seq .chart-stats strong.bad { color: #ffa9af; }

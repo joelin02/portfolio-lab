@@ -197,7 +197,6 @@
               <div class="spend-slider-row">
                 <div class="spend-slider-head">
                   <label for="live-portfolio" class="spend-slider-label">Starting portfolio <strong id="live-portfolio-value"></strong></label>
-                  <span class="spend-slider-success" id="spend-slider-success"></span>
                 </div>
                 <input type="range" id="live-portfolio" class="live-portfolio" min="0" max="1000" step="1">
                 <div class="spend-slider-foot"><span>$10k</span><span class="spend-slider-hint">Every slider reruns the backtest as you drag. While you drag, the chart's vertical axis only grows; it refits when you let go.</span><span>$20M</span></div>
@@ -369,6 +368,7 @@
               <span class="log-scale-note hidden" id="log-scale-note">Log scale can't show $0 or negative balances — failed cycles are flattened to the bottom edge.</span>
               <span class="hover-hint">Hover a line, hold <kbd>Shift</kbd> to lock onto it and scrub its full history. Click a line for its month-by-month detail.</span>
             </div>
+            <div class="chart-stats" id="chart-stats"></div>
             <canvas id="results-canvas" class="results-canvas"></canvas>
             <div class="chart-tooltip hidden" id="chart-tooltip"></div>
           </div>
