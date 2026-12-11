@@ -324,6 +324,30 @@
                 <label class="alloc-slider data-inflation"><span class="alloc-slider-name"><span class="data-swatch data-inflation"></span>Inflation-adj. bonds</span><input type="range" id="alloc-slider-inflation" min="0" max="100" step="1" value="15"><strong id="alloc-slider-inflation-value">15%</strong></label>
                 <p class="spend-slider-hint">Moving one asset shifts the other two in proportion to their size, so the mix always adds up to 100%.</p>
               </div>
+              <div class="live-settings">
+                <label class="live-range"><span>Years in retirement <strong id="live-years-value"></strong></span><input type="range" id="live-years" min="1" max="60" step="1"></label>
+                <label class="live-range"><span>Real yield on inflation-adj. bonds <strong id="live-yield-value"></strong></span><input type="range" id="live-yield" min="-3" max="5" step="0.1"></label>
+                <label class="live-select"><span>Spending rule</span>
+                  <select id="live-rule">
+                    <option value="prorata">All assets equally (rebalancing allowed)</option>
+                    <option value="infl-first">Inflation-adjusted bonds first</option>
+                    <option value="bond-first">Bonds first</option>
+                    <option value="bonds-even">Both bonds equally</option>
+                  </select>
+                </label>
+                <label class="live-select"><span>Rebalancing</span>
+                  <select id="live-rebalance">
+                    <option value="1">Monthly</option>
+                    <option value="3">Quarterly</option>
+                    <option value="6">Semi-Annually</option>
+                    <option value="12">Annually</option>
+                    <option value="0">No Rebalancing (Buy &amp; Hold)</option>
+                  </select>
+                </label>
+                <label class="live-range"><span>Additional income <strong id="live-income-value"></strong></span><input type="range" id="live-income" min="0" max="100000" step="1000"></label>
+                <label class="live-range"><span>Income starts after <strong id="live-income-start-value"></strong></span><input type="range" id="live-income-start" min="0" max="30" step="1"></label>
+                <label class="live-check"><input type="checkbox" id="live-income-adjusted"><span>Raise the income with inflation</span></label>
+              </div>
             </div>
             <div class="chart-controls">
               <label class="toggle">

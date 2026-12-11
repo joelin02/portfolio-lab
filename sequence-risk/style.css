@@ -1823,3 +1823,35 @@
 @media (max-width: 600px) {
   #view-seq .alloc-slider { grid-template-columns: 110px 1fr 44px; gap: 8px; }
 }
+
+/* The rest of the backtest settings, live, under the allocation sliders */
+#view-seq .live-settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 28px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+#view-seq .live-settings label { display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+#view-seq .live-settings strong {
+  color: var(--text-primary);
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .live-range input { width: 100%; margin: 0; accent-color: var(--series-stock); cursor: pointer; }
+#view-seq .live-select select {
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface, #17191f);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+#view-seq .live-select select:disabled { opacity: 0.5; cursor: not-allowed; }
+#view-seq .live-settings .live-check { flex-direction: row; align-items: center; gap: 8px; }
+@media (max-width: 700px) {
+  #view-seq .live-settings { grid-template-columns: 1fr; }
+}

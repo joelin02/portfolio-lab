@@ -18,6 +18,9 @@
   // row-per-month breakdown for every cycle up front.
   let lastRunTimeline = null;
   let lastRunConfig = null;
+  // The aligned monthly data the last backtest ran on, before the synthetic
+  // bond is added: what a live rerun starts from.
+  let lastRunTimelineRaw = null;
 
   const fileInputs = {
     stock: document.getElementById('csv-stock'),
@@ -285,6 +288,7 @@
       statusNames[key].textContent = file.name;
       statusRanges[key].textContent = formatSeriesRange(parsed);
 
+      lastRunTimelineRaw = null; // new data: the shown results can't be rerun live
       refreshDerivedState();
     };
     reader.readAsText(file);
@@ -374,9 +378,20 @@
     updateCommonRangeDisplay();
     updateAllocTotal();
     updateRunStatus();
+    if (liveRerunFromForm()) return;
     resultsSection.classList.add('hidden'); // stale results no longer match the current inputs
     optimizeSection.classList.add('hidden');
     if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.cancel();
+  }
+
+  // Once a backtest is showing, a form change reruns it (live) instead of
+  // clearing it. While the form is mid-edit and not valid (a blank box,
+  // allocation not at 100%), the last results stay up and the status line
+  // says what's missing.
+  function liveRerunFromForm() {
+    if (!lastRunTimelineRaw || runMode() !== 'backtest' || resultsSection.classList.contains('hidden')) return false;
+    if (!readinessBlocker()) scheduleLive(readConfig());
+    return true;
   }
 
   // The backtest can only run over dates where all three uploads overlap —
@@ -833,15 +848,19 @@
     lastRunTimeline = run.timeline;
     lastRunConfig = config;
     lastRunTimelineRaw = run.rawTimeline;
-    updateSpendSlider(config, successRate, { live });
+    updateSpendSlider(config, successRate);
     if (live) {
       if (pinnedCycle) {
         const collapsed = cycleDetailSection.classList.contains('collapsed');
         const pinnedStartIdx = pinnedCycle.startIdx;
         pinnedCycle = null; // so the redraw below doesn't paint the old line
         drawResultsChart(cycles, config.years);
-        pinCycle(cycles[pinnedStartIdx]);
-        if (collapsed) setCollapsed(cycleDetailSection, true);
+        if (cycles[pinnedStartIdx]) {
+          pinCycle(cycles[pinnedStartIdx]);
+          if (collapsed) setCollapsed(cycleDetailSection, true);
+        } else {
+          unpinCycle(); // a longer retirement leaves fewer start dates
+        }
       } else {
         drawResultsChart(cycles, config.years);
       }
@@ -867,7 +886,6 @@
   const spendDollarsEl = document.getElementById('spend-slider-dollars');
   const spendRateEl = document.getElementById('spend-slider-rate');
   const spendSuccessEl = document.getElementById('spend-slider-success');
-  let lastRunTimelineRaw = null;
   let spendFrame = 0;
   // While a pointer drags the slider: the axis range so far, which only
   // ever grows, so the lines visibly move instead of the axis refitting
@@ -885,19 +903,43 @@
     return dragExtents;
   }
 
-  function updateSpendSlider(config, successRate, { live }) {
+  // Puts every live control in step with the config just shown, whichever
+  // control or form field changed it. The control being dragged or typed in
+  // is left alone, so the browser's own value isn't fought with mid-edit.
+  function updateSpendSlider(config, successRate) {
+    const active = document.activeElement;
+    const set = (el, v) => { if (el !== active) el.value = v; };
     const rate = config.initialPortfolio > 0 ? (config.annualSpending / config.initialPortfolio) * 100 : 0;
-    if (!live) {
-      const max = Math.max(Number(spendSliderMax.value) || 10, Math.ceil(rate));
-      spendSliderMax.value = max;
-      spendSlider.max = max;
-      spendSlider.value = rate;
-      showAlloc(ALLOC_KEYS.map((k) => config[k]));
-    }
+    const max = Math.max(Number(spendSliderMax.value) || 10, Math.ceil(rate));
+    spendSliderMax.value = max;
+    spendSlider.max = max;
+    set(spendSlider, rate);
+    if (!allocSliders.includes(active)) showAlloc(ALLOC_KEYS.map((k) => config[k]));
     spendDollarsEl.textContent = `${formatDollars(config.annualSpending)}/yr`;
     spendRateEl.textContent = `(${rate.toFixed(2)}% of ${formatDollarsCompact(config.initialPortfolio)})`;
     const cls = successRate >= 80 ? 'good' : successRate < 50 ? 'bad' : '';
     spendSuccessEl.innerHTML = `Success rate <strong class="${cls}">${successRate.toFixed(1)}%</strong>`;
+
+    const yearsMax = Math.min(100, Math.floor((lastRunTimelineRaw.keys.length - 1) / 12));
+    liveYears.max = Math.max(yearsMax, config.years);
+    set(liveYears, config.years);
+    liveYearsValue.textContent = `${config.years} years`;
+    set(liveYield, config.realYieldApyPct);
+    liveYieldValue.textContent = `${config.realYieldApyPct > 0 ? '+' : ''}${config.realYieldApyPct.toFixed(1)}%`;
+    set(liveRule, config.withdrawalRule);
+    set(liveRebalance, String(config.rebalanceSettingMonths));
+    liveRebalance.disabled = config.withdrawalRule !== 'prorata';
+    const income = config.income ? config.income.annual : 0;
+    liveIncome.max = Math.max(100000, Math.ceil((config.initialPortfolio * 0.1) / 1000) * 1000, Math.ceil(income / 1000) * 1000);
+    set(liveIncome, income);
+    liveIncomeValue.textContent = income ? `${formatDollars(income)}/yr` : 'none';
+    const start = Number(incomeStartInput.value) || 0;
+    liveIncomeStart.max = config.years;
+    set(liveIncomeStart, start);
+    liveIncomeStartValue.textContent = `${start} year${start === 1 ? '' : 's'}`;
+    liveIncomeStart.disabled = !income;
+    liveIncomeAdjusted.checked = incomeAdjustedInput.checked;
+    liveIncomeAdjusted.disabled = !income;
   }
 
   // Each slider sends only what it changed; changes made between two
@@ -914,10 +956,12 @@
     const config = { ...lastRunConfig, ...pendingPatch };
     pendingPatch = null;
     // Keep the form in step, so a later Run matches what's shown.
-    spendingInput.value = config.annualSpending;
-    allocStockInput.value = config.allocStock;
-    allocBondInput.value = config.allocBond;
-    allocInflationInput.value = config.allocInflation;
+    // (Not the field being typed in: rewriting "70." as "70" would eat the dot.)
+    const set = (el, v) => { if (el !== document.activeElement) el.value = v; };
+    set(spendingInput, config.annualSpending);
+    set(allocStockInput, config.allocStock);
+    set(allocBondInput, config.allocBond);
+    set(allocInflationInput, config.allocInflation);
     updateAllocTotal();
     const run = runAllCycles(lastRunTimelineRaw, config);
     if (!run.error) renderResults(run, config, { live: true });
@@ -962,7 +1006,51 @@
     });
   });
 
-  [spendSlider, ...allocSliders].forEach((slider) => slider.addEventListener('pointerdown', () => {
+  spendSliderMax.addEventListener('change', () => {
+    const max = Math.min(100, Math.max(1, Number(spendSliderMax.value) || 10));
+    spendSliderMax.value = max;
+    spendSlider.max = max;
+    if (Number(spendSlider.value) > max && lastRunConfig) {
+      spendSlider.value = max;
+      scheduleLive({ annualSpending: Math.round((max / 100) * lastRunConfig.initialPortfolio) });
+    }
+  });
+
+  // The other settings: each writes its form field and lets the form's own
+  // live rerun (liveRerunFromForm) take it from there, so the two never
+  // disagree.
+  const liveYears = document.getElementById('live-years');
+  const liveYearsValue = document.getElementById('live-years-value');
+  const liveYield = document.getElementById('live-yield');
+  const liveYieldValue = document.getElementById('live-yield-value');
+  const liveRule = document.getElementById('live-rule');
+  const liveRebalance = document.getElementById('live-rebalance');
+  const liveIncome = document.getElementById('live-income');
+  const liveIncomeValue = document.getElementById('live-income-value');
+  const liveIncomeStart = document.getElementById('live-income-start');
+  const liveIncomeStartValue = document.getElementById('live-income-start-value');
+  const liveIncomeAdjusted = document.getElementById('live-income-adjusted');
+
+  const toForm = (control, field, event, write) => control.addEventListener(event, () => {
+    if (write) write(); else field.value = control.value;
+    refreshDerivedState();
+  });
+  toForm(liveYears, yearsInput, 'input');
+  toForm(liveYield, realYieldInput, 'input');
+  toForm(liveRebalance, rebalanceFreqInput, 'change');
+  toForm(liveIncome, incomeAmountInput, 'input', () => {
+    incomeAmountInput.value = Number(liveIncome.value) || ''; // 0 = none, as a blank box is
+  });
+  toForm(liveIncomeStart, incomeStartInput, 'input');
+  toForm(liveIncomeAdjusted, incomeAdjustedInput, 'change', () => {
+    incomeAdjustedInput.checked = liveIncomeAdjusted.checked;
+  });
+  toForm(liveRule, null, 'change', () => {
+    document.querySelector(`input[name="withdrawal-rule"][value="${liveRule.value}"]`).checked = true;
+    applyRule();
+  });
+
+  [spendSlider, ...allocSliders, liveYears, liveYield, liveIncome, liveIncomeStart].forEach((slider) => slider.addEventListener('pointerdown', () => {
     if (lastRunCycles) dragExtents = trajectoryExtents(lastRunCycles);
     if (lastRunConfig) allocAtDragStart = ALLOC_KEYS.map((k) => lastRunConfig[k]);
   }));
@@ -974,17 +1062,8 @@
     pendingPatch = pendingPatch || {};
     flushLive(); // final values, axis refit
   };
-  [spendSlider, ...allocSliders].forEach((slider) => slider.addEventListener('change', endDrag));
+  [spendSlider, ...allocSliders, liveYears, liveYield, liveIncome, liveIncomeStart].forEach((slider) => slider.addEventListener('change', endDrag));
   window.addEventListener('pointerup', endDrag);
-  spendSliderMax.addEventListener('change', () => {
-    const max = Math.min(100, Math.max(1, Number(spendSliderMax.value) || 10));
-    spendSliderMax.value = max;
-    spendSlider.max = max;
-    if (Number(spendSlider.value) > max && lastRunConfig) {
-      spendSlider.value = max;
-      scheduleLive({ annualSpending: Math.round((max / 100) * lastRunConfig.initialPortfolio) });
-    }
-  });
 
   // One sentence on the spending rule and any extra income, shared with
   // the optimizer's summary.
