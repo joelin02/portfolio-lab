@@ -1780,3 +1780,46 @@
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+
+/* Live allocation sliders, under the spending slider */
+#view-seq .alloc-sliders {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+#view-seq .alloc-slider {
+  display: grid;
+  grid-template-columns: 150px 1fr 48px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+#view-seq .alloc-slider-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#view-seq .alloc-slider input[type="range"] {
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+#view-seq .alloc-slider.data-stock input { accent-color: var(--series-stock); }
+#view-seq .alloc-slider.data-bond input { accent-color: var(--series-bond); }
+#view-seq .alloc-slider.data-inflation input { accent-color: var(--series-inflation); }
+#view-seq .alloc-slider strong {
+  text-align: right;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#view-seq .alloc-sliders .spend-slider-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+}
+@media (max-width: 600px) {
+  #view-seq .alloc-slider { grid-template-columns: 110px 1fr 44px; gap: 8px; }
+}

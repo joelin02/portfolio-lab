@@ -892,6 +892,7 @@
       spendSliderMax.value = max;
       spendSlider.max = max;
       spendSlider.value = rate;
+      showAlloc(ALLOC_KEYS.map((k) => config[k]));
     }
     spendDollarsEl.textContent = `${formatDollars(config.annualSpending)}/yr`;
     spendRateEl.textContent = `(${rate.toFixed(2)}% of ${formatDollarsCompact(config.initialPortfolio)})`;
@@ -899,37 +900,89 @@
     spendSuccessEl.innerHTML = `Success rate <strong class="${cls}">${successRate.toFixed(1)}%</strong>`;
   }
 
-  function rerunAtSliderSpending() {
+  // Each slider sends only what it changed; changes made between two
+  // frames are merged and run once, on top of the last run's settings.
+  let pendingPatch = null;
+  function scheduleLive(patch) {
+    pendingPatch = { ...pendingPatch, ...patch };
+    if (!spendFrame) spendFrame = requestAnimationFrame(flushLive);
+  }
+
+  function flushLive() {
     spendFrame = 0;
-    if (!lastRunConfig || !lastRunTimelineRaw) return;
-    const spending = Math.round((Number(spendSlider.value) / 100) * lastRunConfig.initialPortfolio);
-    const config = { ...lastRunConfig, annualSpending: spending };
-    spendingInput.value = spending; // so the form and a later Run match what's shown
+    if (!pendingPatch || !lastRunConfig || !lastRunTimelineRaw) return;
+    const config = { ...lastRunConfig, ...pendingPatch };
+    pendingPatch = null;
+    // Keep the form in step, so a later Run matches what's shown.
+    spendingInput.value = config.annualSpending;
+    allocStockInput.value = config.allocStock;
+    allocBondInput.value = config.allocBond;
+    allocInflationInput.value = config.allocInflation;
+    updateAllocTotal();
     const run = runAllCycles(lastRunTimelineRaw, config);
     if (!run.error) renderResults(run, config, { live: true });
+    if (window.SeqRiskOptimizer) window.SeqRiskOptimizer.setYours([config.allocStock, config.allocBond, config.allocInflation]);
   }
 
   spendSlider.addEventListener('input', () => {
-    if (!spendFrame) spendFrame = requestAnimationFrame(rerunAtSliderSpending);
+    if (!lastRunConfig) return;
+    scheduleLive({ annualSpending: Math.round((Number(spendSlider.value) / 100) * lastRunConfig.initialPortfolio) });
   });
-  spendSlider.addEventListener('pointerdown', () => {
+
+  // Allocation sliders. Moving one splits the rest between the other two
+  // in the proportion they had when the drag began (evenly if both were
+  // 0), so dragging one to 100% and back restores the original mix.
+  const ALLOC_KEYS = ['allocStock', 'allocBond', 'allocInflation'];
+  const allocSliders = ['stock', 'bond', 'inflation'].map((k) => document.getElementById(`alloc-slider-${k}`));
+  const allocSliderValues = ['stock', 'bond', 'inflation'].map((k) => document.getElementById(`alloc-slider-${k}-value`));
+  let allocAtDragStart = null;
+
+  function showAlloc(alloc) {
+    alloc.forEach((v, i) => {
+      allocSliders[i].value = v;
+      allocSliderValues[i].textContent = `${v}%`;
+    });
+  }
+
+  allocSliders.forEach((slider, i) => {
+    slider.addEventListener('input', () => {
+      if (!lastRunConfig) return;
+      const base = allocAtDragStart || ALLOC_KEYS.map((k) => lastRunConfig[k]);
+      const v = Math.round(Number(slider.value));
+      const [j, k] = [0, 1, 2].filter((x) => x !== i);
+      const rest = 100 - v;
+      const others = base[j] + base[k];
+      const a = others > 0 ? Math.round((rest * base[j]) / others) : Math.round(rest / 2);
+      const alloc = [];
+      alloc[i] = v;
+      alloc[j] = a;
+      alloc[k] = rest - a;
+      showAlloc(alloc);
+      scheduleLive({ allocStock: alloc[0], allocBond: alloc[1], allocInflation: alloc[2] });
+    });
+  });
+
+  [spendSlider, ...allocSliders].forEach((slider) => slider.addEventListener('pointerdown', () => {
     if (lastRunCycles) dragExtents = trajectoryExtents(lastRunCycles);
-  });
+    if (lastRunConfig) allocAtDragStart = ALLOC_KEYS.map((k) => lastRunConfig[k]);
+  }));
   const endDrag = () => {
+    allocAtDragStart = null;
     if (!dragExtents) return;
     dragExtents = null;
     if (spendFrame) cancelAnimationFrame(spendFrame);
-    rerunAtSliderSpending(); // final value, axis refit
+    pendingPatch = pendingPatch || {};
+    flushLive(); // final values, axis refit
   };
-  spendSlider.addEventListener('change', endDrag);
+  [spendSlider, ...allocSliders].forEach((slider) => slider.addEventListener('change', endDrag));
   window.addEventListener('pointerup', endDrag);
   spendSliderMax.addEventListener('change', () => {
     const max = Math.min(100, Math.max(1, Number(spendSliderMax.value) || 10));
     spendSliderMax.value = max;
     spendSlider.max = max;
-    if (Number(spendSlider.value) > max) {
+    if (Number(spendSlider.value) > max && lastRunConfig) {
       spendSlider.value = max;
-      rerunAtSliderSpending();
+      scheduleLive({ annualSpending: Math.round((max / 100) * lastRunConfig.initialPortfolio) });
     }
   });
 
