@@ -4,8 +4,10 @@
 importScripts('optimizer-core.js');
 
 self.onmessage = (e) => {
-  const { data, step, from, to } = e.data;
-  const grid = self.OptimizerCore.allocationGrid(step);
+  const { data, step, allocs, from, to } = e.data;
+  // Either a slice of the 1% grid, or an explicit list of mixes (the fine
+  // search around the best ones).
+  const grid = allocs || self.OptimizerCore.allocationGrid(step);
   let lastPost = 0;
   const result = self.OptimizerCore.scoreAllocations(data, grid, from, to, (done) => {
     const now = Date.now();

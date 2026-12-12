@@ -1,7 +1,9 @@
 // "Find the best allocation" mode of the sequence-risk tab: scores every
 // stock / bond / inflation-adjusted bond split on a 1% grid (5,151 of them,
 // since the three weights must sum to 100) in background workers, then maps
-// the result on a ternary triangle and lists the best allocations.
+// the result on a ternary triangle and lists the best allocations. A fine
+// search then zooms in on the best spots of the map (0.1%, 0.01%, then
+// 0.001% steps) to pinpoint the exact best mix (see refine()).
 //
 // Score = safe withdrawal rate: the highest starting withdrawal (as a share
 // of the portfolio, raised with inflation every month after) that survived
@@ -92,9 +94,20 @@
       if (token !== runToken) return;
       workers = [];
       App.setRunning(false);
-      const secs = ((performance.now() - started) / 1000).toFixed(1);
-      App.showStatus(`✓ Tested ${total.toLocaleString()} allocations against ${numCycles.toLocaleString()} periods in ${secs} s.`, 'ready');
-      show({ swr, worst, survived, ends, data, config, keys: timeline.keys, months, numCycles });
+      // Then search finer around the best mixes on the 1% map (see refine).
+      App.setRunning(true);
+      refine(data, { swr, survived }, token, (msg) => App.showStatus(`Searching finer around the best allocations… ${msg}`)).then((fine) => {
+        if (token !== runToken) return;
+        App.setRunning(false);
+        const secs = ((performance.now() - started) / 1000).toFixed(1);
+        App.showStatus(`✓ Tested ${total.toLocaleString()} allocations against ${numCycles.toLocaleString()} periods, then ${fine.tested.toLocaleString()} more around the best, in ${secs} s.`, 'ready');
+        show({ swr, worst, survived, ends, data, config, keys: timeline.keys, months, numCycles, fine });
+      }).catch((err) => {
+        if (token !== runToken) return;
+        App.setRunning(false);
+        App.showStatus(`The fine search stopped with an error: ${err.message || err}. Showing the 1% map.`, 'error');
+        show({ swr, worst, survived, ends, data, config, keys: timeline.keys, months, numCycles, fine: null });
+      });
     };
 
     const store = (from, part) => {
@@ -151,6 +164,100 @@
       };
       setTimeout(slice, 0);
     }
+  }
+
+  // Scores an explicit list of mixes ([stock, bond, infl] percentages, any
+  // precision) across the workers. Resolves to { swr, worst, survived, ends }.
+  function scoreList(data, allocs, token) {
+    const total = allocs.length;
+    return new Promise((resolve, reject) => {
+      const out = { swr: new Float64Array(total), worst: new Int32Array(total), survived: new Int32Array(total), ends: new Float64Array(total * 10) };
+      const put = (from, part) => {
+        out.swr.set(part.swr, from);
+        out.worst.set(part.worst, from);
+        out.survived.set(part.survived, from);
+        out.ends.set(part.ends, from * 10);
+      };
+      let count = 1;
+      try {
+        count = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4) - 1, total));
+        let finished = 0;
+        for (let w = 0; w < count; w++) {
+          const from = Math.floor((w * total) / count);
+          const to = Math.floor(((w + 1) * total) / count);
+          const worker = new Worker('sequence-risk/optimizer-worker.js');
+          worker.onmessage = (e) => {
+            if (token !== runToken) return worker.terminate();
+            if (e.data.type !== 'done') return;
+            put(e.data.from, e.data);
+            worker.terminate();
+            if (++finished === count) resolve(out);
+          };
+          worker.onerror = (err) => reject(err.message || 'worker failed');
+          worker.postMessage({ data, allocs, from, to });
+          workers.push(worker);
+        }
+      } catch (err) {
+        put(0, Core.scoreAllocations(data, allocs, 0, total));
+        resolve(out);
+      }
+    });
+  }
+
+  // The 1% map can sit just off the true best mix. This zooms in on the
+  // best few spots of the map (separate peaks, in case two regions are
+  // close): every mix in 0.1% steps within 1 point of each, then 0.01%
+  // steps within 0.1 point of the winner, then 0.001% within 0.01. Every
+  // mix's rate is exact (pro-rata: closed form; bonds-first rules:
+  // bisection to 0.0000001 points), so the result is the best mix to
+  // 0.001% and its rate to 7 decimals.
+  async function refine(data, coarse, token, progress) {
+    const fineData = { ...data, tol: 1e-9 };
+    // Peaks of the 1% map: mixes no lower than any neighbour.
+    const at = (s, b) => (s >= 0 && b >= 0 && s + b <= N ? coarse.swr[indexOf(s, b)] : -Infinity);
+    const peaks = [];
+    for (let k = 0; k < grid.length; k++) {
+      const [s, b] = grid[k];
+      const v = coarse.swr[k];
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].every(([ds, db]) => at(s + ds, b + db) <= v)) peaks.push(k);
+    }
+    peaks.sort((a, b) => coarse.swr[b] - coarse.swr[a] || coarse.survived[b] - coarse.survived[a]);
+    const top = coarse.swr[peaks[0]];
+    const seeds = peaks.filter((k) => coarse.swr[k] >= top - 0.0005).slice(0, 3).map((k) => grid[k].slice(0, 2));
+    const around = (centers, h, n) => {
+      const seen = new Set();
+      const list = [];
+      for (const [s0, b0] of centers) {
+        for (let i = -n; i <= n; i++) {
+          for (let j = -n; j <= n; j++) {
+            const s = +(s0 + i * h).toFixed(6);
+            const b = +(b0 + j * h).toFixed(6);
+            const r = +(100 - s - b).toFixed(6);
+            if (s < 0 || b < 0 || r < 0) continue;
+            const key = `${s}/${b}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            list.push([s, b, r]);
+          }
+        }
+      }
+      return list;
+    };
+    let tested = 0;
+    let best = null;
+    const stages = [[0.1, 10], [0.01, 10], [0.001, 10]];
+    for (let n = 0; n < stages.length; n++) {
+      const [h, w] = stages[n];
+      const allocs = around(best ? [best.alloc] : seeds, h, w);
+      progress(`step ${n + 1} of ${stages.length} (${allocs.length.toLocaleString()} mixes in ${h}% steps)`);
+      const r = await scoreList(fineData, allocs, token);
+      if (token !== runToken) return null;
+      tested += allocs.length;
+      let k0 = 0;
+      for (let k = 1; k < allocs.length; k++) if (r.swr[k] > r.swr[k0] || (r.swr[k] === r.swr[k0] && r.survived[k] > r.survived[k0])) k0 = k;
+      best = { alloc: allocs[k0], swr: r.swr[k0], worst: r.worst[k0], survived: r.survived[k0], ends: r.ends.slice(k0 * 10, k0 * 10 + 10) };
+    }
+    return { ...best, tested };
   }
 
   // ---------------------------------------------------------------------
@@ -265,6 +372,12 @@
       `<div>Your planned ${App.formatDollars(config.annualSpending)} a year is a ${pct(userRate)} withdrawal rate. At that rate the best allocation survived
         <span class="success-rate ${bestSuccess >= 99.95 ? 'good' : bestSuccess < 80 ? 'bad' : ''}">${bestSuccess.toFixed(1)}%</span> of ${res.numCycles.toLocaleString()} historical periods.</div>`,
     ];
+    if (res.fine) {
+      const f = res.fine;
+      const gain = f.swr - bestSwr;
+      const w = (v) => `${+v.toFixed(3)}%`;
+      lines.splice(1, 0, `<div><strong>Fine search:</strong> the exact best mix is ${w(f.alloc[0])} stocks, ${w(f.alloc[1])} bonds, ${w(f.alloc[2])} inflation-adjusted bonds (to 0.001%), with a safe withdrawal rate of ${(f.swr * 100).toFixed(4)}%${gain > 5e-7 ? `, ${(gain * 100).toFixed(4)} points above the best 1% step (${App.formatDollars(gain * config.initialPortfolio)} a year more on ${App.formatDollars(config.initialPortfolio)})` : ', the same as the best 1% step'}. Its worst period was ${periodText(f.worst)}.</div>`);
+    }
     if (yi !== null) {
       const diff = res.swr[yi] - bestSwr;
       lines.push(`<div>Your allocation (${allocShort(yours)}) has a safe withdrawal rate of ${pct(res.swr[yi])}${diff < -0.00005 ? `, ${(Math.abs(diff) * 100).toFixed(2)} points below the best` : ', tied with the best'}, and survived ${successPct(yi).toFixed(1)}% of periods at your spending.</div>`);

@@ -210,13 +210,15 @@
     out[o + 4] = vals[n - 1];
   }
 
-  const TOL = 1e-6; // bisection tolerance on the rate (0.0001 points)
+  // Bisection tolerance on the rate: 0.0001 points for the 1% map, and
+  // d.tol (1e-9, i.e. 0.0000001 points) for the fine search around the best.
+  const TOL = 1e-6;
 
   // Break-even initial withdrawal rate (annual spending / starting
   // portfolio) for the cycle starting at `start`.
   function cycleBreakEvenRate(d, start, ws, wb, wi) {
     if (d.rule === 'prorata') return proRataBreakEven(d, start, ws, wb, wi);
-    return bisectCycle(d, start, ws, wb, wi, 0.04, TOL);
+    return bisectCycle(d, start, ws, wb, wi, 0.04, d.tol || TOL);
   }
 
   // Every allocation on a `step`-percent grid whose three weights sum to
@@ -279,7 +281,8 @@
       for (let c = 0; c < numCycles; c++) st.rates.set(c, bisectCycle(d, c, ws, wb, wi, 0.04, 1e-4));
     }
     const rates = new Map();
-    for (const [c, guess] of st.rates) rates.set(c, bisectCycle(d, c, ws, wb, wi, guess, TOL));
+    const tol = d.tol || TOL;
+    for (const [c, guess] of st.rates) rates.set(c, bisectCycle(d, c, ws, wb, wi, guess, tol));
     for (;;) {
       let min = Infinity;
       let worst = 0;
@@ -307,7 +310,7 @@
         st.rates = new Map(keep);
         return { rate: min, worst };
       }
-      rates.set(failed, bisectCycle(d, failed, ws, wb, wi, min, TOL));
+      rates.set(failed, bisectCycle(d, failed, ws, wb, wi, min, tol));
     }
   }
 
