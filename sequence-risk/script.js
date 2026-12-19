@@ -1481,11 +1481,14 @@
   // `when` limits a column to runs it applies to.
   const isGk = () => lastRunConfig.strategy.kind === 'gk';
   const hasFloorSet = () => isGk() && lastRunConfig.strategy.floor > 0;
+  // With spending changes on top, the guardrails' own amount gets its own
+  // column: the floor is compared with that, not with the total.
+  const splitSpending = () => isGk() && lastRunConfig.spendingChanges.length > 0;
   function guardrailText(r) {
     const p = (v) => `${+(v * 100).toFixed(1)}%`;
     const st = lastRunConfig.strategy;
     const did = { cut: `▼ Cut ${p(st.cut)}`, raise: `▲ Raised ${p(st.raise)}`, freeze: 'No inflation raise' }[r.gkEvent] || '';
-    return [did, r.belowFloor ? 'Below floor' : ''].filter(Boolean).join(' · ');
+    return [did, r.belowFloor ? (splitSpending() ? 'Base below floor' : 'Below floor') : ''].filter(Boolean).join(' · ');
   }
   const detailColumns = () => DETAIL_COLUMNS.filter((c) => !c.when || c.when());
 
@@ -1498,8 +1501,8 @@
     const cuts = pinnedRows.filter((r) => r.gkEvent === 'cut');
     const firstBelow = pinnedRows.find((r) => r.belowFloor);
     const floorReal = lastRunConfig.strategy.floor * lastRunConfig.annualSpending;
-    el.innerHTML = `${hasFloorSet() ? `<span>Spending floor: <b>${formatDollars(floorReal)}/yr</b> in today's dollars</span>` : '<span>No spending floor set</span>'}
-      <span>${cuts.length ? `${cuts.length} cut${cuts.length === 1 ? '' : 's'}, yearly spending after each in today's dollars:` : 'No cuts in this period'}</span>
+    el.innerHTML = `${hasFloorSet() ? `<span>Spending floor: <b>${formatDollars(floorReal)}/yr</b> in today's dollars${splitSpending() ? ', compared with base spending (before spending changes)' : ''}</span>` : '<span>No spending floor set</span>'}
+      <span>${cuts.length ? `${cuts.length} cut${cuts.length === 1 ? '' : 's'}, yearly ${splitSpending() ? 'base ' : ''}spending after each in today's dollars:` : 'No cuts in this period'}</span>
       ${cuts.map((r) => `<button type="button" class="cut-chip" data-month="${r.month}" title="Show this month in the table">▼ ${formatMonthKey(r.key)} · ${formatDollars((r.base * 12 * i0) / r.inflPrice)}${r.belowFloor ? ' · below floor' : ''}</button>`).join('')}
       ${firstBelow && firstBelow.gkEvent !== 'cut' ? `<span>First below the floor without a cut (inflation raises were skipped):</span><button type="button" class="cut-chip" data-month="${firstBelow.month}" title="Show this month in the table">${formatMonthKey(firstBelow.key)} · ${formatDollars((firstBelow.base * 12 * i0) / firstBelow.inflPrice)}</button>` : ''}`;
   }
@@ -1519,10 +1522,12 @@
     { label: 'Bond price', hint: 'From your bond CSV', csv: (r) => r.bondPrice, cell: (r) => formatPrice(r.bondPrice) },
     { label: 'Infl-adj bond price', hint: 'Synthetic: the inflation index compounded at your real yield', csv: (r) => r.synthPrice.toFixed(4), cell: (r) => formatPrice(r.synthPrice) },
     { label: 'Inflation index', hint: 'From your inflation CSV', csv: (r) => r.inflPrice, cell: (r) => formatPrice(r.inflPrice) },
-    { label: 'Spending', hint: 'Spent this month (annual spending / 12, inflated, plus any spending changes in effect)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending), cls: (r) => (r.gkEvent === 'cut' || r.belowFloor ? 'is-cut' : '') },
+    { label: 'Spending', when: () => !splitSpending(), hint: 'Spent this month (annual spending / 12, inflated, plus any spending changes in effect)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending), cls: (r) => (r.gkEvent === 'cut' || r.belowFloor ? 'is-cut' : '') },
+    { label: 'Base spending', when: splitSpending, hint: 'Your regular spending this month, before any spending changes. This is what the guardrails set and what is compared with the floor', csv: (r) => r.base.toFixed(2), cell: (r) => formatDollars(r.base), cls: (r) => (r.gkEvent === 'cut' || r.belowFloor ? 'is-cut' : '') },
     { label: 'Guardrail', when: isGk, hint: 'What the guardrails did at this year’s check', csv: guardrailText, cell: guardrailText, cls: (r) => (r.gkEvent === 'cut' || r.belowFloor ? 'is-cut' : '') },
     { label: 'Spending floor', when: hasFloorSet, hint: 'Your floor per month in the dollars of this year’s check. It is compared with spending before any spending changes', csv: (r) => r.floor.toFixed(2), cell: (r) => formatDollars(r.floor), cls: (r) => (r.belowFloor ? 'is-cut' : '') },
     { label: 'Spending change', hint: 'Part of this month’s spending from your spending changes (+ more, − less)', csv: (r) => r.change.toFixed(2), cell: (r) => (r.change ? `${r.change > 0 ? '+' : '−'}${formatDollars(Math.abs(r.change))}` : '') },
+    { label: 'Total spending', when: splitSpending, hint: 'Base spending plus the spending changes in effect this month', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending) },
     { label: 'Income', hint: 'Additional retirement income received this month; only the rest of spending comes out of the portfolio', csv: (r) => r.income.toFixed(2), cell: (r) => (r.income ? formatDollars(r.income) : '') },
     { label: 'Stock balance', hint: 'Held in stocks at month end', csv: (r) => r.stockBalance.toFixed(2), cell: (r) => formatDollars(r.stockBalance) },
     { label: 'Bond balance', hint: 'Held in bonds at month end', csv: (r) => r.bondBalance.toFixed(2), cell: (r) => formatDollars(r.bondBalance) },
