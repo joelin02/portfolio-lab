@@ -5,10 +5,14 @@
 // optimizer; redrawn from the config on every settings change
 // (script.js syncControls -> SpendingChart.render).
 //
-// Amounts are in today's dollars (start of retirement). Base spending and
-// inflation-adjusted amounts are flat in those terms; fixed-dollar amounts
-// shrink at the loaded data's average inflation, as an estimate (each
-// historical period had its own inflation).
+// Two views:
+// - today's dollars (default): base spending and inflation-adjusted
+//   amounts are flat; fixed-dollar amounts shrink at the loaded data's
+//   average inflation, as an estimate (each period had its own inflation).
+// - actual dollars of one historical period (`actual`, while a line is
+//   pinned on the backtest chart): each year is the sum of that year's 12
+//   monthly amounts, inflation-adjusted ones raised with that period's
+//   actual inflation, fixed ones at face value.
 (function () {
   // Validated categorical palette, dark steps (on the #17191f surface):
   // slot 0 = regular spending, 1-7 = spending changes in order of adding.
@@ -33,31 +37,44 @@
   let last = null;
 
   // Each series: { key, label, color, values[year-1] (signed, today's $) }.
-  function buildSeries(config, infl) {
+  function buildSeries(config, infl, actual) {
     const years = config.years;
-    const real = (amount, adjusted, y) => (adjusted || !infl ? amount : amount / Math.pow(1 + infl, y - 1));
-    const series = [{ key: 'base', label: 'Regular spending', color: PALETTE[0], values: Array.from({ length: years }, () => config.annualSpending) }];
+    // Year k (0-based) of an annual amount in effect for months [from, to).
+    const yearly = actual
+      ? (annual, adjusted, from, to, k) => {
+        let sum = 0;
+        for (let m = k * 12; m < k * 12 + 12 && m < actual.infl.length; m++) {
+          if (m >= from && m < to) sum += (annual / 12) * (adjusted ? actual.infl[m] : 1);
+        }
+        return sum;
+      }
+      : (annual, adjusted, from, to, k) => {
+        if (!(k * 12 >= from && k * 12 < to)) return 0;
+        return adjusted || !infl ? annual : annual / Math.pow(1 + infl, k);
+      };
+    const span = (fn) => Array.from({ length: years }, (_, k) => fn(k));
+    const series = [{ key: 'base', label: 'Regular spending', color: PALETTE[0], values: span((k) => yearly(config.annualSpending, true, 0, Infinity, k)) }];
     config.spendingChanges.forEach((c, i) => {
-      const values = Array.from({ length: years }, (_, k) => {
-        const m = k * 12;
-        return m >= c.startMonth && m < c.endMonth ? real(c.annual, c.inflationAdjusted, k + 1) : 0;
-      });
+      const values = span((k) => yearly(c.annual, c.inflationAdjusted, c.startMonth, c.endMonth, k));
       series.push({ key: `c${i}`, label: c.note || `Change ${i + 1}`, color: color(c.slot), values, change: c });
     });
     let income = null;
     if (config.income) {
       const inc = config.income;
-      income = Array.from({ length: years }, (_, k) => (k * 12 >= inc.startMonth ? real(inc.annual, inc.inflationAdjusted, k + 1) : 0));
+      income = span((k) => yearly(inc.annual, inc.inflationAdjusted, inc.startMonth, Infinity, k));
     }
     return { series, income };
   }
 
-  function render(config, infl) {
+  function render(config, infl, actual = null) {
     if (!config || !(config.years > 0)) return;
-    last = { config, infl };
-    const { series, income } = buildSeries(config, infl);
+    last = { config, infl, actual };
+    const { series, income } = buildSeries(config, infl, actual);
+    root.classList.toggle('is-actual', !!actual);
+    root.dataset.totals = ''; // filled below, read by tests
     const years = config.years;
     const total = Array.from({ length: years }, (_, k) => series.reduce((s, x) => s + x.values[k], 0));
+    root.dataset.totals = total.map((t) => t.toFixed(2)).join(',');
 
     // Stack: positives up from 0 in list order, negatives down.
     const stacks = series.map((x) => ({ ...x, segs: [] }));
@@ -94,14 +111,19 @@
       + `<span class="sc-leg"><span class="sc-leg-tick"></span><span class="sc-leg-name">Total spending</span></span>`
       + (income ? `<span class="sc-leg"><span class="sc-leg-dash"></span><span class="sc-leg-name">Additional income</span></span>` : '');
     const anyFixed = config.spendingChanges.some((c) => !c.inflationAdjusted) || (config.income && !config.income.inflationAdjusted);
-    noteEl.textContent = `Per year of retirement, in today's dollars.${anyFixed ? (infl === null
-      ? ' Fixed-dollar amounts are shown at face value until the data is loaded.'
-      : ` Fixed-dollar amounts shrink at the data's average inflation of ${(infl * 100).toFixed(1)}% a year (each historical period had its own).`) : ''}`;
+    if (actual) {
+      const rise = actual.infl[actual.infl.length - 1];
+      noteEl.innerHTML = `<span class="sc-mode">Actual dollars · ${actual.from} – ${actual.to}</span> What each year cost in the dollars of the day, with that period's real inflation (prices ×${rise.toFixed(2)} by the end)${anyFixed ? '; fixed-dollar amounts at face value' : ''}. <button type="button" class="sc-mode-btn" data-action="show-real">Back to today's dollars</button>`;
+    } else {
+      noteEl.textContent = `Per year of retirement, in today's dollars. Click a line on the chart above to see one historical period's actual dollars, inflation included.${anyFixed ? (infl === null
+        ? ' Fixed-dollar amounts are shown at face value until the data is loaded.'
+        : ` Fixed-dollar amounts shrink at the data's average inflation of ${(infl * 100).toFixed(1)}% a year (each historical period had its own).`) : ''}`;
+    }
 
     // Chart
     const W = Math.max(320, root.clientWidth - 2);
-    const H = 280;
-    const M = { top: 12, right: 12, bottom: 28, left: 56 };
+    const H = actual ? 294 : 280;
+    const M = { top: 12, right: 12, bottom: actual ? 42 : 28, left: 56 };
     const x = d3.scaleBand().domain(d3.range(1, years + 1)).range([M.left, W - M.right]).paddingInner(years > 40 ? 0.15 : 0.25);
     const y = d3.scaleLinear().domain([yMin * 1.08, yMax * 1.1]).nice(5).range([H - M.bottom, M.top]);
     const svg = d3.select(svgEl).attr('width', W).attr('height', H).attr('viewBox', `0 0 ${W} ${H}`);
@@ -118,7 +140,12 @@
     svg.append('g').attr('class', 'sc-axis').selectAll('text')
       .data(d3.range(1, years + 1).filter((k) => k === 1 || k % every === 0)).join('text')
       .attr('x', (k) => x(k) + x.bandwidth() / 2).attr('y', H - M.bottom + 16).attr('text-anchor', 'middle').text((k) => k);
-    svg.append('text').attr('class', 'sc-axis').attr('x', W - M.right).attr('y', H - 2).attr('text-anchor', 'end').text('Year of retirement');
+    svg.append('text').attr('class', 'sc-axis').attr('x', W - M.right).attr('y', H - 2).attr('text-anchor', 'end').text(actual ? 'Year of retirement (calendar year)' : 'Year of retirement');
+    if (actual) {
+      svg.append('g').attr('class', 'sc-axis sc-axis-cal').selectAll('text')
+        .data(d3.range(1, years + 1).filter((k) => k === 1 || k % every === 0)).join('text')
+        .attr('x', (k) => x(k) + x.bandwidth() / 2).attr('y', H - M.bottom + 29).attr('text-anchor', 'middle').text((k) => actual.yearLabels[k - 1] || '');
+    }
 
     // Bars: a 1px surface gap between stacked segments.
     const gap = 1;
@@ -153,7 +180,7 @@
         hover.attr('x', x(k + 1) - (x.step() - x.bandwidth()) / 2).attr('opacity', 1);
         const rows = series.filter((s) => s.values[k] !== 0).map((s) => `<div class="sc-tip-row"><span class="sc-leg-sw" style="background:${s.color}"></span><span>${escapeHtml(s.label)}</span><b>${full(s.values[k])}</b></div>`).join('');
         const inc = income && income[k] ? income[k] : 0;
-        tipEl.innerHTML = `<div class="sc-tip-title">Year ${k + 1}</div>${rows}
+        tipEl.innerHTML = `<div class="sc-tip-title">Year ${k + 1}${actual && actual.yearLabels[k] ? ` · ${actual.yearLabels[k]}` : ''}${actual ? ' <span class="sc-tip-sub">actual dollars</span>' : ''}</div>${rows}
           <div class="sc-tip-row sc-tip-sum"><span></span><span>Total spending</span><b>${full(total[k])}</b></div>
           ${inc ? `<div class="sc-tip-row"><span></span><span>Additional income</span><b>−${full(inc)}</b></div><div class="sc-tip-row sc-tip-sum"><span></span><span>From the portfolio</span><b>${full(total[k] - inc)}</b></div>` : ''}`;
         tipEl.hidden = false;
@@ -175,7 +202,7 @@
   new ResizeObserver(() => {
     if (!last || root.clientWidth === rw) return;
     rw = root.clientWidth;
-    render(last.config, last.infl);
+    render(last.config, last.infl, last.actual);
   }).observe(root);
 
   window.SpendingChart = { render, color };

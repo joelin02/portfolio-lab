@@ -2101,3 +2101,23 @@
 :is(#view-seq, .lab-shared) .sc-tip-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 6px; color: var(--text-secondary); }
 :is(#view-seq, .lab-shared) .sc-tip-row b { color: var(--text-primary); font-weight: 500; font-variant-numeric: tabular-nums; }
 :is(#view-seq, .lab-shared) .sc-tip-sum { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 3px; }
+:is(#view-seq, .lab-shared) .spend-chart-note .sc-mode {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 1px solid var(--text-secondary);
+  border-radius: 999px;
+}
+:is(#view-seq, .lab-shared) .spend-chart-note .sc-mode-btn {
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+:is(#view-seq, .lab-shared) .spend-chart .sc-axis-cal { opacity: 0.8; }
+:is(#view-seq, .lab-shared) .sc-tip-sub { font-weight: 400; color: var(--text-secondary); margin-left: 4px; }

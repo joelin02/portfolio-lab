@@ -938,7 +938,7 @@
     liveIncomeStart.disabled = !income;
     liveIncomeAdjusted.checked = incomeAdjustedInput.checked;
     liveIncomeAdjusted.disabled = !income;
-    if (window.SpendingChart) window.SpendingChart.render(config, averageInflation());
+    renderSpendingChart(config);
     // Spending-change notes ("starts after the retirement ends") follow the years.
     document.querySelectorAll('#spend-change-list .spend-change').forEach((r) => r.refreshWhen());
   }
@@ -1154,6 +1154,27 @@
     changeList.lastElementChild.querySelector('.sc-note').focus();
   });
 
+  // The spending chart shows today's dollars, or, while a period is pinned
+  // (a line clicked on the backtest chart), that period's actual dollars
+  // with its own inflation.
+  function renderSpendingChart(config = readConfig()) {
+    if (!window.SpendingChart) return;
+    let actual = null;
+    if (pinnedCycle && pinnedRows && runMode() === 'backtest' && !resultsSection.classList.contains('hidden')) {
+      const i0 = pinnedRows[0].inflPrice;
+      actual = {
+        from: formatMonthKey(pinnedRows[0].key),
+        to: formatMonthKey(pinnedRows[pinnedRows.length - 1].key),
+        infl: pinnedRows.map((r) => r.inflPrice / i0), // index at month m, 1 at the start
+        yearLabels: pinnedRows.filter((_, m) => m % 12 === 0).map((r) => String(r.key).slice(0, 4)),
+      };
+    }
+    window.SpendingChart.render(config, averageInflation(), actual);
+  }
+  document.getElementById('spend-chart-section')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-action="show-real"]')) unpinCycle();
+  });
+
   // Color of a spending change in the chart and its row (see spending-chart.js).
   function changeColor(slot) {
     return window.SpendingChart ? window.SpendingChart.color(slot) : 'transparent';
@@ -1258,6 +1279,7 @@
     cycleDetailSection.classList.remove('hidden');
     setCollapsed(cycleDetailSection, false); // a newly picked cycle should never open minimized
     if (lastChartSnapshot) restoreBaseChart();
+    renderSpendingChart();
   }
 
   function unpinCycle() {
@@ -1265,6 +1287,7 @@
     pinnedRows = null;
     cycleDetailSection.classList.add('hidden');
     if (lastChartSnapshot) restoreBaseChart();
+    renderSpendingChart();
   }
 
   function downloadPinnedCsv() {
