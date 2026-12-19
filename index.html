@@ -475,10 +475,11 @@
                 <span class="toggle-track"><span class="toggle-thumb"></span></span>
                 <span class="toggle-text">Log scale</span>
               </label>
-              <span class="log-scale-note hidden" id="log-scale-note">Log scale can't show $0 or negative balances — failed cycles are flattened to the bottom edge.</span>
+              <span class="log-scale-note hidden" id="log-scale-note">Log scale can't show $0 or negative balances — they are flattened to the bottom edge.</span>
               <span class="hover-hint">Hover a line, hold <kbd>Shift</kbd> to lock onto it and scrub its full history. Click a line for its month-by-month detail.</span>
             </div>
             <div class="chart-stats" id="chart-stats"></div>
+            <div class="chart-legend" id="chart-legend"></div>
             <canvas id="results-canvas" class="results-canvas"></canvas>
             <div class="chart-tooltip hidden" id="chart-tooltip"></div>
           </div>
@@ -497,6 +498,7 @@
                 <button type="button" class="detail-button" id="cycle-clear">Close</button>
               </div>
             </div>
+            <div class="cycle-detail-cuts panel-body" id="cycle-detail-cuts" hidden></div>
             <div class="cycle-detail-scroll panel-body">
               <table class="cycle-detail-table" id="cycle-detail-table"></table>
             </div>

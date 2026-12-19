@@ -18,6 +18,7 @@
   // slot 0 = regular spending, 1-7 = spending changes in order of adding.
   const PALETTE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
   const OTHER = '#7d808a'; // an 8th+ change folds into "Other changes"
+  const CUT = '#ff5c64'; // a year of a guardrail cut (also marked ▼) or below the floor
   const color = (slot) => (slot >= 1 && slot <= 7 ? PALETTE[slot] : OTHER);
 
   const root = document.getElementById('spend-chart');
@@ -78,6 +79,12 @@
     root.classList.toggle('is-actual', !!actual);
     root.dataset.totals = ''; // filled below, read by tests
     const years = config.years;
+    const isGk = config.strategy && config.strategy.kind === 'gk';
+    const isCut = (k) => !!(isGk && actual && actual.cut && actual.cut[k]);
+    const isRed = (k) => isCut(k) || !!(isGk && actual && actual.below && actual.below[k]);
+    // The guardrails' floor: flat in today's dollars, rising with prices in actual ones.
+    const floor = isGk && config.strategy.floor > 0
+      ? d3.range(years).map((k) => (actual ? actual.floor[k] : config.strategy.floor * config.annualSpending)) : null;
     const total = Array.from({ length: years }, (_, k) => series.reduce((s, x) => s + x.values[k], 0));
     root.dataset.totals = total.map((t) => t.toFixed(2)).join(',');
 
@@ -99,7 +106,7 @@
       let up = 0;
       let down = 0;
       for (const s of series) { if (s.values[k] > 0) up += s.values[k]; else down += s.values[k]; }
-      yMax = Math.max(yMax, up, income ? income[k] : 0, showBand ? band.p90[k] : 0);
+      yMax = Math.max(yMax, up, income ? income[k] : 0, showBand ? band.p90[k] : 0, floor ? floor[k] : 0);
       yMin = Math.min(yMin, down);
     }
     if (yMax === 0 && yMin === 0) yMax = 1;
@@ -115,6 +122,8 @@
       <span class="sc-leg"><span class="sc-leg-sw" style="background:${s.color}"></span><span class="sc-leg-name">${escapeHtml(s.label)}</span><span class="sc-leg-amt">${s.change ? changeText(s.change) : `${fmt(config.annualSpending)}/yr${config.strategy && config.strategy.kind === 'gk' ? ' to start' : ''}`}</span></span>`).join('')
       + (showBand ? `<span class="sc-leg"><span class="sc-leg-range"></span><span class="sc-leg-name">Range across periods</span><span class="sc-leg-amt">10th–90th percentile</span></span>` : '')
       + (series.some((x) => x.values.some((v) => v < 0)) ? `<span class="sc-leg"><span class="sc-leg-tick"></span><span class="sc-leg-name">Total spending</span></span>` : '')
+      + (isGk && actual && d3.range(years).some(isRed) ? `<span class="sc-leg"><span class="sc-leg-sw" style="background:${CUT}"></span><span class="sc-leg-name">${floor ? 'Cut (▼) or below the floor' : 'Cut (▼)'}</span></span>` : '')
+      + (floor ? `<span class="sc-leg"><span class="sc-leg-dash sc-leg-floor"></span><span class="sc-leg-name">Spending floor</span><span class="sc-leg-amt">${fmt(config.strategy.floor * config.annualSpending)}/yr${actual ? ' at the start' : ''}</span></span>` : '')
       + (income ? `<span class="sc-leg"><span class="sc-leg-dash"></span><span class="sc-leg-name">Additional income</span></span>` : '');
     const anyFixed = config.spendingChanges.some((c) => !c.inflationAdjusted) || (config.income && !config.income.inflationAdjusted);
     if (actual) {
@@ -160,7 +169,7 @@
         .attr('x', (d) => x(d.k + 1)).attr('width', x.bandwidth())
         .attr('y', (d) => y(d.seg[1]) + gap / 2)
         .attr('height', (d) => Math.max(0.5, y(d.seg[0]) - y(d.seg[1]) - gap))
-        .attr('fill', s.color);
+        .attr('fill', (d) => (s.key === 'base' && isRed(d.k) ? CUT : s.color));
     }
     // Total spending tick (only drawn where it differs from the bar top,
     // i.e. when something hangs below zero) and the income line.
@@ -181,6 +190,17 @@
         g.append('line').attr('x1', cx(k) - cap).attr('x2', cx(k) + cap).attr('y1', y(band.p90[k])).attr('y2', y(band.p90[k]));
       });
     }
+    if (isGk && actual) {
+      svg.append('g').selectAll('text').data(d3.range(years).filter(isCut)).join('text').attr('class', 'sc-cut-mark')
+        .attr('x', (k) => x(k + 1) + x.bandwidth() / 2)
+        .attr('y', (k) => y(series.reduce((a, s) => a + Math.max(0, s.values[k]), 0)) - 3)
+        .attr('text-anchor', 'middle').attr('fill', CUT).text('▼');
+    }
+    if (floor) {
+      const pad = (x.step() - x.bandwidth()) / 2;
+      const pts = floor.flatMap((v, k) => [[x(k + 1) - pad, y(v)], [x(k + 1) + x.bandwidth() + pad, y(v)]]);
+      svg.append('path').attr('class', 'sc-floor').attr('d', d3.line()(pts));
+    }
     if (income) {
       const pts = [];
       const pad = (x.step() - x.bandwidth()) / 2;
@@ -195,9 +215,11 @@
       .attr('y', M.top).attr('height', H - M.top - M.bottom).attr('fill', 'transparent')
       .on('pointerenter pointermove', (e, k) => {
         hover.attr('x', x(k + 1) - (x.step() - x.bandwidth()) / 2).attr('opacity', 1);
-        const rows = series.filter((s) => s.values[k] !== 0).map((s) => `<div class="sc-tip-row"><span class="sc-leg-sw" style="background:${s.color}"></span><span>${escapeHtml(s.label)}</span><b>${full(s.values[k])}</b></div>`).join('');
+        const rows = series.filter((s) => s.values[k] !== 0).map((s) => `<div class="sc-tip-row"><span class="sc-leg-sw" style="background:${s.key === 'base' && isRed(k) ? CUT : s.color}"></span><span>${escapeHtml(s.label)}</span><b>${full(s.values[k])}</b></div>`).join('');
         const inc = income && income[k] ? income[k] : 0;
         tipEl.innerHTML = `<div class="sc-tip-title">Year ${k + 1}${actual && actual.yearLabels[k] ? ` · ${actual.yearLabels[k]}` : ''}${actual ? ' <span class="sc-tip-sub">actual dollars</span>' : ''}</div>${rows}
+          ${isCut(k) ? `<div class="sc-tip-row sc-tip-cut"><span>▼</span><span>Guardrails cut spending</span><b>−${+(config.strategy.cut * 100).toFixed(1)}%</b></div>` : ''}
+          ${floor ? `<div class="sc-tip-row${series[0].values[k] < floor[k] * (1 - 1e-9) ? ' sc-tip-cut' : ''}"><span></span><span>Spending floor${series[0].values[k] < floor[k] * (1 - 1e-9) ? ' (below it)' : ''}</span><b>${full(floor[k])}</b></div>` : ''}
           ${showBand ? `<div class="sc-tip-row"><span></span><span>Range across periods</span><b>${full(band.p10[k])} – ${full(band.p90[k])}</b></div>` : ''}
           <div class="sc-tip-row sc-tip-sum"><span></span><span>Total spending</span><b>${full(total[k])}</b></div>
           ${inc ? `<div class="sc-tip-row"><span></span><span>Additional income</span><b>−${full(inc)}</b></div><div class="sc-tip-row sc-tip-sum"><span></span><span>From the portfolio</span><b>${full(total[k] - inc)}</b></div>` : ''}`;

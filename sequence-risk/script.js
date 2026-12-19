@@ -192,13 +192,26 @@
     return ctx;
   }
 
+  // How a cycle ended: lasted, only fell below the guardrails' spending
+  // floor (the money itself lasted), or ran out of money.
+  const OUTCOME_RGB = { ok: [144, 229, 140], floor: [245, 190, 90], out: [255, 150, 158] };
+  const outcome = (c) => (c.ranOutKey ? 'out' : c.floorKey ? 'floor' : 'ok');
+  const cycleColor = (c) => `rgb(${OUTCOME_RGB[outcome(c)].join(',')})`;
+  function failureText(c) {
+    const parts = [];
+    if (c.floorKey) parts.push(`spending fell below your floor in ${formatMonthKey(c.floorKey)}`);
+    if (c.ranOutKey) parts.push(`ran out of money in ${formatMonthKey(c.ranOutKey)}`);
+    const t = parts.join(', then ');
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+
   function drawChartHover(cycle, m, locked) {
     const ctx = restoreBaseChart();
 
     const { margin, innerWidth, innerHeight, mapper, monthCount } = lastChartGeometry;
     const xForMonth = (mm) => margin.left + (mm / (monthCount - 1)) * innerWidth;
     const yForValue = (v) => margin.top + innerHeight - mapper.toUnit(v) * innerHeight;
-    const color = cycle.failed ? '#ffa9af' : '#90e58c';
+    const color = cycleColor(cycle);
 
     ctx.strokeStyle = color;
     ctx.lineWidth = locked ? 3 : 2.5;
@@ -237,7 +250,8 @@
     chartTooltip.innerHTML = `
       <div class="tooltip-start">Start: ${formatMonthKey(cycle.startKey)}</div>
       <div class="tooltip-value">${formatDollars(cycle.trajectory[m])}</div>
-      <div class="tooltip-year">Year ${yearsIn} of retirement${cycle.failed ? ' · failed' : ''}</div>
+      <div class="tooltip-year">Year ${yearsIn} of retirement</div>
+      ${cycle.failed ? `<div class="tooltip-year" style="color:${color}">${failureText(cycle)}</div>` : ''}
       ${locked ? '<div class="tooltip-locked">🔒 Locked — release Shift to browse</div>' : ''}
       <div class="tooltip-hint">${cycle === pinnedCycle ? 'Detail shown below' : 'Click for month-by-month detail'}</div>
     `;
@@ -584,7 +598,12 @@
 
     let failed = false;
     let failedAtMonth = null;
-    let failedFloor = false; // guardrails with a floor: spending fell below it
+    let ranOutAtMonth = null;
+    let floorAtMonth = null; // guardrails with a floor: spending fell below it
+    // What the guardrails did at the latest yearly check, for the table.
+    const floorReal = gk && gk.floor ? gk.floor * config.annualSpending : 0;
+    let floorNow = floorReal; // the floor in the dollars of the latest check
+    let belowFloor = false;
 
     // Risk stats of the investment mix itself: time-weighted monthly
     // returns after inflation, so withdrawals don't count as losses. Once
@@ -597,6 +616,7 @@
     let balPeak = config.initialPortfolio, balMaxDD = 0;
 
     for (let m = 0; m < cycleMonths; m++) {
+      let gkEvent = '';
       if (m > 0) {
         const si = startIdx + m - 1;
         const tot = b[0] + b[1] + b[2];
@@ -623,13 +643,18 @@
             if (total > 0) gkAnnual = Core.guardrailStep(gk, gkAnnual, total, gkGrowth, gkInflYear, cycleMonths - m, wr0);
             else gkAnnual *= gkInflYear; // already ran out: just keep pace
             const kept = gk.freeze && gkGrowth < 1 ? prev : prev * gkInflYear;
-            if (gkAnnual < kept * 0.9999) gkCuts++;
-            else if (gkAnnual > kept * 1.0001) gkRaises++;
+            if (gkAnnual < kept * 0.9999) { gkCuts++; gkEvent = 'cut'; }
+            else if (gkAnnual > kept * 1.0001) { gkRaises++; gkEvent = 'raise'; }
+            else if (total > 0 && gk.freeze && gkGrowth < 1 && gkInflYear > 1) gkEvent = 'freeze';
             spendReal[m / 12] = gkAnnual / infl;
-            if (gk.floor && gkAnnual / infl < gk.floor * config.annualSpending * (1 - 1e-12) && !failed) {
-              failed = true;
-              failedAtMonth = m;
-              failedFloor = true;
+            floorNow = floorReal * infl;
+            belowFloor = gkAnnual < floorNow * (1 - 1e-12);
+            if (belowFloor && total > 0 && floorAtMonth === null) {
+              floorAtMonth = m;
+              if (!failed) {
+                failed = true;
+                failedAtMonth = m;
+              }
             }
             gkGrowth = 1;
             gkInflYear = 1;
@@ -648,9 +673,12 @@
       trajectory[m + 1] = totalAfterWithdrawal;
       if (totalAfterWithdrawal > balPeak) balPeak = totalAfterWithdrawal;
       else balMaxDD = Math.max(balMaxDD, Math.min(1, 1 - totalAfterWithdrawal / balPeak));
-      if (totalAfterWithdrawal <= 0 && !failed) {
-        failed = true;
-        failedAtMonth = m; // first month it happened — matches timeline index startIdx + m
+      if (totalAfterWithdrawal <= 0 && ranOutAtMonth === null) {
+        ranOutAtMonth = m; // first month it happened — matches timeline index startIdx + m
+        if (!failed) {
+          failed = true;
+          failedAtMonth = m;
+        }
       }
 
       let rebalanced = false;
@@ -674,6 +702,9 @@
           base: spending,
           change,
           income,
+          gkEvent,
+          floor: floorNow / 12,
+          belowFloor,
           stockBalance: b[0],
           bondBalance: b[1],
           synthBalance: b[2],
@@ -701,7 +732,7 @@
     let sumSpend = 0;
     for (const v of spendReal) { if (v < minSpend) minSpend = v; sumSpend += v; }
     return {
-      trajectory, endingBalance: trajectory[cycleMonths], failed, failedAtMonth, failedFloor, risk, balMaxDD,
+      trajectory, endingBalance: trajectory[cycleMonths], failed, failedAtMonth, ranOutAtMonth, floorAtMonth, risk, balMaxDD,
       spendReal, minSpend, avgSpend: sumSpend / spendReal.length, gkCuts, gkRaises,
     };
   }
@@ -727,8 +758,8 @@
       // simulateCycle: growth for iteration m uses the return ending at
       // that index, or — for m=0 — the start date itself), so the failure
       // month's own calendar date is just that index into the timeline.
-      const failedKey = result.failedAtMonth !== null ? timeline.keys[s + result.failedAtMonth] : null;
-      cycles.push({ startIdx: s, startKey: timeline.keys[s], failedKey, ...result });
+      const keyAt = (m) => (m !== null ? timeline.keys[s + m] : null);
+      cycles.push({ startIdx: s, startKey: timeline.keys[s], ranOutKey: keyAt(result.ranOutAtMonth), floorKey: keyAt(result.floorAtMonth), ...result });
     }
 
     return { cycles, cycleMonths, numCycles, timeline: fullTimeline, rawTimeline: timeline };
@@ -777,10 +808,10 @@
 
     const failedCycles = cycles.filter((c) => c.failed);
     if (failedCycles.length) {
-      const anyFloor = failedCycles.some((c) => c.failedFloor);
-      failureListTitleEl.textContent = `Failed cycles (${failedCycles.length}) — start date → date it went to $0 or below${anyFloor ? ' (▾ = spending fell below the floor)' : ''}`;
+      const anyFloor = failedCycles.some((c) => c.floorKey);
+      failureListTitleEl.textContent = `Failed cycles (${failedCycles.length}) — start date → ${anyFloor ? 'date spending fell below the floor (▾, amber) or the money ran out (red)' : 'date it went to $0 or below'}`;
       failureListEl.innerHTML = failedCycles
-        .map((c) => `<div class="failure-list-item" data-start-idx="${c.startIdx}" title="Show month-by-month detail">${formatMonthKey(c.startKey)}<span class="arrow">→</span>${formatMonthKey(c.failedKey)}${c.failedFloor ? ' ▾' : ''}</div>`)
+        .map((c) => `<div class="failure-list-item" data-start-idx="${c.startIdx}" title="Show month-by-month detail">${formatMonthKey(c.startKey)}${c.floorKey ? `<span class="arrow floor">→</span>${formatMonthKey(c.floorKey)} ▾` : ''}${c.ranOutKey ? `<span class="arrow">→</span>${formatMonthKey(c.ranOutKey)}` : ''}</div>`)
         .join('');
       failureListSection.classList.remove('hidden');
     } else {
@@ -931,9 +962,18 @@
         </div>
       </div>`;
     }
+    // With a floor there are two ways to fail, so show each on its own.
+    const hasFloor = config && config.strategy.kind === 'gk' && config.strategy.floor > 0;
+    const share = (fn) => `${((cycles.filter(fn).length / cycles.length) * 100).toFixed(1)}%`;
+    const splitTiles = hasFloor ? `<div class="cs-tiles">
+        ${tile('Money lasted', share((c) => !c.ranOutKey), 'Share of periods that never ran out of money, whatever happened to spending.')}
+        ${tile('Kept above floor', share((c) => !c.floorKey), 'Share of periods in which the guardrails never took spending below your floor.')}
+        </div>` : '';
+    document.getElementById('chart-legend').innerHTML = [['ok', 'Succeeded'], ...(hasFloor ? [['floor', 'Money lasted, but spending fell below your floor']] : []), ['out', 'Ran out of money']]
+      .map(([k, t]) => `<span><i style="background:rgb(${OUTCOME_RGB[k].join(',')})"></i>${t}</span>`).join('');
     chartStatsEl.innerHTML = `
       <div class="cs-group">
-        ${tile('Success rate', `<strong class="${cls}">${rate.toFixed(1)}%</strong>`, 'Share of starting months whose money lasted the whole retirement.', 'cs-big')}
+        ${tile('Success rate', `<strong class="${cls}">${rate.toFixed(1)}%</strong>`, hasFloor ? 'Share of starting months whose money lasted the whole retirement and whose spending never fell below your floor.' : 'Share of starting months whose money lasted the whole retirement.', 'cs-big')}${splitTiles}
       </div>
       <div class="cs-group">
         <span class="cs-group-title">Ending balance</span>
@@ -1241,6 +1281,9 @@
         yearLabels: pinnedRows.filter((_, m) => m % 12 === 0).map((r) => String(r.key).slice(0, 4)),
         // Base spending as it actually ran (guardrails move it), per year.
         base: Array.from({ length: Math.ceil(pinnedRows.length / 12) }, (_, k) => pinnedRows.slice(k * 12, k * 12 + 12).reduce((a, r) => a + r.base, 0)),
+        cut: pinnedRows.filter((_, m) => m % 12 === 0).map((r) => r.gkEvent === 'cut'),
+        below: pinnedRows.filter((_, m) => m % 12 === 0).map((r) => r.belowFloor),
+        floor: Array.from({ length: Math.ceil(pinnedRows.length / 12) }, (_, k) => pinnedRows[k * 12].floor * 12),
       };
     }
     // Guardrails: the base spending differs by period, so show the median
@@ -1389,6 +1432,40 @@
   // Dollar amounts are as of the end of that month: after growth, the
   // withdrawal, and any rebalance. `csv` is the plain value written to the
   // download; `cell` is how it reads in the on-page table.
+  // `when` limits a column to runs it applies to.
+  const isGk = () => lastRunConfig.strategy.kind === 'gk';
+  const hasFloorSet = () => isGk() && lastRunConfig.strategy.floor > 0;
+  function guardrailText(r) {
+    const p = (v) => `${+(v * 100).toFixed(1)}%`;
+    const st = lastRunConfig.strategy;
+    const did = { cut: `▼ Cut ${p(st.cut)}`, raise: `▲ Raised ${p(st.raise)}`, freeze: 'No inflation raise' }[r.gkEvent] || '';
+    return [did, r.belowFloor ? 'Below floor' : ''].filter(Boolean).join(' · ');
+  }
+  const detailColumns = () => DETAIL_COLUMNS.filter((c) => !c.when || c.when());
+
+  // Above the table: the floor, and every cut as a button that jumps to it.
+  function renderCuts() {
+    const el = document.getElementById('cycle-detail-cuts');
+    el.hidden = !isGk();
+    if (el.hidden) return;
+    const i0 = pinnedRows[0].inflPrice;
+    const cuts = pinnedRows.filter((r) => r.gkEvent === 'cut');
+    const firstBelow = pinnedRows.find((r) => r.belowFloor);
+    const floorReal = lastRunConfig.strategy.floor * lastRunConfig.annualSpending;
+    el.innerHTML = `${hasFloorSet() ? `<span>Spending floor: <b>${formatDollars(floorReal)}/yr</b> in today's dollars</span>` : '<span>No spending floor set</span>'}
+      <span>${cuts.length ? `${cuts.length} cut${cuts.length === 1 ? '' : 's'}, yearly spending after each in today's dollars:` : 'No cuts in this period'}</span>
+      ${cuts.map((r) => `<button type="button" class="cut-chip" data-month="${r.month}" title="Show this month in the table">▼ ${formatMonthKey(r.key)} · ${formatDollars((r.base * 12 * i0) / r.inflPrice)}${r.belowFloor ? ' · below floor' : ''}</button>`).join('')}
+      ${firstBelow && firstBelow.gkEvent !== 'cut' ? `<span>First below the floor without a cut (inflation raises were skipped):</span><button type="button" class="cut-chip" data-month="${firstBelow.month}" title="Show this month in the table">${formatMonthKey(firstBelow.key)} · ${formatDollars((firstBelow.base * 12 * i0) / firstBelow.inflPrice)}</button>` : ''}`;
+  }
+  document.getElementById('cycle-detail-cuts').addEventListener('click', (e) => {
+    const chip = e.target.closest('.cut-chip');
+    if (!chip) return;
+    setCollapsed(cycleDetailSection, false);
+    const row = cycleDetailTableEl.querySelector(`tr[data-month="${chip.dataset.month}"]`);
+    const box = cycleDetailTableEl.parentElement;
+    box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;
+  });
+
   const DETAIL_COLUMNS = [
     { label: 'Month', hint: 'Month number within this retirement', csv: (r) => r.month, cell: (r) => r.month },
     { label: 'Date', hint: 'Calendar month of the historical data used', csv: (r) => r.key, cell: (r) => formatMonthKey(r.key) },
@@ -1396,13 +1473,15 @@
     { label: 'Bond price', hint: 'From your bond CSV', csv: (r) => r.bondPrice, cell: (r) => formatPrice(r.bondPrice) },
     { label: 'Infl-adj bond price', hint: 'Synthetic: the inflation index compounded at your real yield', csv: (r) => r.synthPrice.toFixed(4), cell: (r) => formatPrice(r.synthPrice) },
     { label: 'Inflation index', hint: 'From your inflation CSV', csv: (r) => r.inflPrice, cell: (r) => formatPrice(r.inflPrice) },
-    { label: 'Spending', hint: 'Spent this month (annual spending / 12, inflated, plus any spending changes in effect)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending) },
+    { label: 'Spending', hint: 'Spent this month (annual spending / 12, inflated, plus any spending changes in effect)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending), cls: (r) => (r.gkEvent === 'cut' || r.belowFloor ? 'is-cut' : '') },
+    { label: 'Guardrail', when: isGk, hint: 'What the guardrails did at this year’s check', csv: guardrailText, cell: guardrailText, cls: (r) => (r.gkEvent === 'cut' || r.belowFloor ? 'is-cut' : '') },
+    { label: 'Spending floor', when: hasFloorSet, hint: 'Your floor per month in the dollars of this year’s check. It is compared with spending before any spending changes', csv: (r) => r.floor.toFixed(2), cell: (r) => formatDollars(r.floor), cls: (r) => (r.belowFloor ? 'is-cut' : '') },
     { label: 'Spending change', hint: 'Part of this month’s spending from your spending changes (+ more, − less)', csv: (r) => r.change.toFixed(2), cell: (r) => (r.change ? `${r.change > 0 ? '+' : '−'}${formatDollars(Math.abs(r.change))}` : '') },
     { label: 'Income', hint: 'Additional retirement income received this month; only the rest of spending comes out of the portfolio', csv: (r) => r.income.toFixed(2), cell: (r) => (r.income ? formatDollars(r.income) : '') },
     { label: 'Stock balance', hint: 'Held in stocks at month end', csv: (r) => r.stockBalance.toFixed(2), cell: (r) => formatDollars(r.stockBalance) },
     { label: 'Bond balance', hint: 'Held in bonds at month end', csv: (r) => r.bondBalance.toFixed(2), cell: (r) => formatDollars(r.bondBalance) },
     { label: 'Infl-adj bond balance', hint: 'Held in inflation-adjusted bonds at month end', csv: (r) => r.synthBalance.toFixed(2), cell: (r) => formatDollars(r.synthBalance) },
-    { label: 'Portfolio value', hint: 'Total after this month’s withdrawal', csv: (r) => r.total.toFixed(2), cell: (r) => formatDollars(r.total) },
+    { label: 'Portfolio value', hint: 'Total after this month’s withdrawal', csv: (r) => r.total.toFixed(2), cell: (r) => formatDollars(r.total), cls: () => 'c-total' },
     { label: 'Rebalanced', hint: 'Whether the portfolio was reset to its target split this month', csv: (r) => (r.rebalanced ? 'yes' : 'no'), cell: (r) => (r.rebalanced ? '✓' : '') },
   ];
 
@@ -1420,11 +1499,13 @@
     cycleDetailTitleEl.textContent = `Month by month: ${formatMonthKey(cycle.startKey)} – ${formatMonthKey(endKey)}`;
     cycleDetailSummaryEl.textContent =
       `Started with ${formatDollars(lastRunConfig.initialPortfolio)}, ended with ${formatDollars(cycle.endingBalance)}` +
-      (cycle.failed ? ` — ran out in ${formatMonthKey(cycle.failedKey)}.` : '.');
+      (cycle.failed ? `. ${failureText(cycle)}.` : '.');
+    renderCuts();
 
-    const head = DETAIL_COLUMNS.map((c) => `<th title="${c.hint}">${c.label}</th>`).join('');
+    const columns = detailColumns();
+    const head = columns.map((c) => `<th title="${c.hint}">${c.label}</th>`).join('');
     const body = pinnedRows
-      .map((r) => `<tr class="${r.total <= 0 ? 'depleted' : ''}">${DETAIL_COLUMNS.map((c) => `<td>${c.cell(r)}</td>`).join('')}</tr>`)
+      .map((r) => `<tr class="${r.total <= 0 ? 'depleted' : ''}${r.gkEvent === 'cut' ? ' gk-cut' : ''}" data-month="${r.month}">${columns.map((c) => `<td class="${c.cls ? c.cls(r) : ''}">${c.cell(r)}</td>`).join('')}</tr>`)
       .join('');
     cycleDetailTableEl.innerHTML = `<thead><tr>${head}</tr></thead><tbody>${body}</tbody>`;
     cycleDetailTableEl.parentElement.scrollTop = 0;
@@ -1445,8 +1526,9 @@
 
   function downloadPinnedCsv() {
     if (!pinnedRows) return;
-    const lines = [DETAIL_COLUMNS.map((c) => c.label).join(',')];
-    pinnedRows.forEach((r) => lines.push(DETAIL_COLUMNS.map((c) => c.csv(r)).join(',')));
+    const columns = detailColumns();
+    const lines = [columns.map((c) => c.label).join(',')];
+    pinnedRows.forEach((r) => lines.push(columns.map((c) => c.csv(r)).join(',')));
 
     const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
     const link = document.createElement('a');
@@ -1670,8 +1752,8 @@
   // few pixels, or stays too faint to read where they don't — it doesn't
   // actually scale as a way to *see* density. This bins every trajectory
   // into a month x value-bucket grid instead (counted separately for
-  // survived vs failed cycles) and paints each bin's own color — a blend
-  // of green/red by its survived/failed mix, at an intensity reflecting
+  // survived, below-floor and ran-out cycles) and paints each bin's own color — a blend
+  // of green/amber/red by that mix, at an intensity reflecting
   // how crowded that bin is relative to the *other bins in the same
   // month* (not the whole grid): month 0 is identical for every cycle by
   // construction, so a single global peak would make every later, more
@@ -1681,10 +1763,11 @@
     const monthCount = cycles[0].trajectory.length;
     const yBins = Math.max(20, Math.min(220, Math.round(innerHeight / 3)));
     const survivedCounts = new Uint32Array(monthCount * yBins);
+    const floorCounts = new Uint32Array(monthCount * yBins);
     const failedCounts = new Uint32Array(monthCount * yBins);
 
     cycles.forEach((c) => {
-      const counts = c.failed ? failedCounts : survivedCounts;
+      const counts = { ok: survivedCounts, floor: floorCounts, out: failedCounts }[outcome(c)];
       c.trajectory.forEach((v, m) => {
         let bin = Math.floor(mapper.toUnit(v) * yBins);
         if (bin < 0) bin = 0;
@@ -1697,13 +1780,11 @@
     const rowHeight = innerHeight / yBins;
     const MIN_ALPHA = 0.1; // even a lone outlier cycle stays visible, just faint
     const GAMMA = 0.5; // compresses the dynamic range so moderately-dense bins don't look empty next to the single densest one
-    const GREEN = [144, 229, 140];
-    const RED = [255, 169, 175];
 
     for (let m = 0; m < monthCount; m++) {
       let colMax = 0;
       for (let b = 0; b < yBins; b++) {
-        const total = survivedCounts[m * yBins + b] + failedCounts[m * yBins + b];
+        const total = survivedCounts[m * yBins + b] + floorCounts[m * yBins + b] + failedCounts[m * yBins + b];
         if (total > colMax) colMax = total;
       }
       if (colMax === 0) continue;
@@ -1711,13 +1792,14 @@
       for (let b = 0; b < yBins; b++) {
         const s = survivedCounts[m * yBins + b];
         const f = failedCounts[m * yBins + b];
-        const total = s + f;
+        const w = floorCounts[m * yBins + b];
+        const total = s + w + f;
         if (total === 0) continue;
 
-        const failedRatio = f / total;
-        const r = Math.round(GREEN[0] + (RED[0] - GREEN[0]) * failedRatio);
-        const g = Math.round(GREEN[1] + (RED[1] - GREEN[1]) * failedRatio);
-        const bl = Math.round(GREEN[2] + (RED[2] - GREEN[2]) * failedRatio);
+        const mix = (i) => Math.round((OUTCOME_RGB.ok[i] * s + OUTCOME_RGB.floor[i] * w + OUTCOME_RGB.out[i] * f) / total);
+        const r = mix(0);
+        const g = mix(1);
+        const bl = mix(2);
         const alpha = MIN_ALPHA + (1 - MIN_ALPHA) * Math.pow(total / colMax, GAMMA);
 
         ctx.fillStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;

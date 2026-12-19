@@ -156,7 +156,7 @@
     <p>
       The text above the chart gives the number of cycles tested, the lowest,
       highest, and average ending balance, and the <strong>success rate</strong>:
-      the share of cycles that never ran out.
+      the share of cycles that never ran out (and, if you set a guardrails spending floor, never had spending fall below it).
     </p>
     <h3>The chart</h3>
     <p>
@@ -166,25 +166,25 @@
     </p>
     <ul>
       <li><strong>Brightness</strong> shows how many cycles had that balance at that point in retirement. Bright bands are where most outcomes cluster; faint areas are rare outcomes.</li>
-      <li><strong>Color</strong> shows how those cycles ended. Green means they survived, red means they eventually failed, and shades in between are a mix.</li>
+      <li><strong>Color</strong> shows how those cycles ended. Green means they survived, red means they ran out of money, amber means the money lasted but the guardrails took spending below your floor, and shades in between are a mix.</li>
       <li>The <strong>dashed line</strong> is $0, the failure threshold.</li>
     </ul>
     <p>
       Turn on <strong>Log scale</strong> to spread out the lower balances when a
       few very large outcomes squash everything else toward the bottom. A log
-      axis has no place for zero or negative values, so failed cycles are
+      axis has no place for zero or negative values, so those balances are
       flattened onto the bottom edge in that mode.
     </p>
     <h3>Exploring individual cycles</h3>
     <ul>
       <li><strong>Hover</strong> over the chart to highlight the nearest cycle. The tooltip shows its start date, its balance at that point, and how far into retirement you are.</li>
       <li><strong>Hold Shift</strong> to lock onto the highlighted cycle. You can then move left and right along its whole history without the highlight jumping to a neighbor.</li>
-      <li><strong>Click</strong> to pin a cycle. It stays drawn in blue and its month-by-month table opens below the chart.</li>
+      <li><strong>Click</strong> to pin a cycle. It stays drawn in blue and its month-by-month table opens below the chart. With guardrails on, every cut, and any spending below your floor, is marked in red there and in the Spending by year chart, next to your spending floor.</li>
     </ul>
     <h3>The failed cycles list</h3>
     <p>
       Below the chart, every failed cycle is listed with its start date and the
-      month it ran out. Click an entry to open that cycle's month-by-month table.
+      month it ran out or fell below your floor (▾). Click an entry to open that cycle's month-by-month table.
       Start dates that cluster together point to the stretch of history your plan
       is most exposed to. Click the panel's header to minimize or expand it.
     </p>
