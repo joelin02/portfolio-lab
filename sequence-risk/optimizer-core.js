@@ -2,7 +2,15 @@
 // (sequence-risk/optimizer-worker.js), so both compute the same numbers.
 //
 // Everything here works in units of the starting portfolio (P = 1), so a
-// spending rate S is annual spending / P and income is annual income / P.
+// spending rate S is annual spending / P and cash flows are annual / P.
+//
+// Cash flows (d.flows) are everything on top of the base spending: extra
+// income (Social Security, a pension) and planned spending changes (spend
+// $20k more in years 1-10, $10k less from year 20). Each is
+// { rate, startMonth, endMonth, adjusted }: rate is annual, positive for
+// money coming in and negative for extra spending, in effect for months
+// startMonth <= m < endMonth, raised with inflation when adjusted. None of
+// them depends on S, which keeps the pro-rata closed form below exact.
 //
 // Two spending rules:
 //
@@ -11,7 +19,7 @@
 //   the weights. The portfolio's month-by-month growth factors then don't
 //   depend on how much you spend. With G_j the portfolio's cumulative
 //   growth to month j, I_j inflation since the start, s_j = (S/12) I_j the
-//   withdrawal and n_j the income that month, the balance after month m's
+//   base withdrawal and n_j the net cash flow that month, the balance after month m's
 //   withdrawal is
 //
 //     T_m = G_m * (1 - sum_{j<=m} (s_j - n_j) / G_j)
@@ -21,7 +29,7 @@
 //     S < (12 + 12 * sum_{j<=m} n_j / G_j) / sum_{j<=m} I_j / G_j
 //
 //   One pass gives the exact break-even rate as the minimum of that bound.
-//   With no income it's smallest at the last month (12 / sum I_j / G_j).
+//   With no cash flows it's smallest at the last month (12 / sum I_j / G_j).
 //
 // - 'infl-first', 'bond-first', 'bonds-even': spending comes out of the
 //   bond buckets first (in that order, or half from each), then stocks.
@@ -30,7 +38,8 @@
 //   a direct simulation.
 //
 // Month recipe (matches simulateCycle() in script.js): withdraw at month 0,
-// then each month grow, inflate spending, withdraw spending minus income,
+// then each month grow, inflate spending, withdraw spending minus the net
+// cash flow,
 // and (pro-rata only) rebalance after month m when (m + 1) % every is 0.
 (function (root) {
   const RULES = ['prorata', 'infl-first', 'bond-first', 'bonds-even'];
@@ -74,20 +83,38 @@
     return amount - x;
   }
 
-  // Income in month m (0 = first month of retirement), in units of P per
-  // month, given the inflation index since the start. `inc` is
-  // { rate (annual income / P), startMonth, adjusted } or null.
-  function incomeAt(inc, m, infl) {
-    if (!inc || m < inc.startMonth) return 0;
-    return (inc.rate / 12) * (inc.adjusted ? infl : 1);
+  // Net cash flow in month m (0 = first month of retirement), per month,
+  // given the inflation index since the start: income in, minus any
+  // spending changes in effect. `flows` is a list (see the top) or empty.
+  function flowAt(flows, m, infl) {
+    let sum = 0;
+    for (let k = 0; k < flows.length; k++) {
+      const f = flows[k];
+      if (m >= f.startMonth && m < f.endMonth) sum += f.rate * (f.adjusted ? infl : 1);
+    }
+    return sum / 12;
+  }
+
+  // The cash flows of a page config, in units of `unit` (1 for dollars,
+  // the starting portfolio for rates). Income is positive, spending
+  // changes negative.
+  function cashFlows(config, unit) {
+    const out = [];
+    if (config.income) {
+      out.push({ rate: config.income.annual / unit, startMonth: config.income.startMonth, endMonth: Infinity, adjusted: config.income.inflationAdjusted });
+    }
+    for (const c of config.spendingChanges || []) {
+      out.push({ rate: -c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted });
+    }
+    return out;
   }
 
   // d holds the shared timeline: f* are per-month growth factors (1 +
-  // return), plus months, rule, rebalanceEvery and inc. Returns true if the
+  // return), plus months, rule, rebalanceEvery and flows. Returns true if the
   // cycle starting at `start` never hits $0 at spending rate S.
   const scratch = new Float64Array(3);
   function survives(d, start, S, ws, wb, wi) {
-    const { fs, fb, fi, fI, months, rule, inc } = d;
+    const { fs, fb, fi, fI, months, rule, flows } = d;
     const every = rule === 'prorata' ? d.rebalanceEvery : 0;
     const b = scratch;
     b[0] = ws;
@@ -102,7 +129,7 @@
         b[2] *= fi[t];
         infl *= fI[t];
       }
-      withdraw(b, (S / 12) * infl - incomeAt(inc, m, infl), rule);
+      withdraw(b, (S / 12) * infl - flowAt(flows, m, infl), rule);
       const total = b[0] + b[1] + b[2];
       if (total <= 0) return false;
       if (every && (m + 1) % every === 0) {
@@ -114,17 +141,16 @@
     return true;
   }
 
-  // Closed-form break-even rate for the pro-rata rule (see the top).
-  // If `out` is given it receives [G_end, A_end, B_end, I_end], from which
-  // the ending balance at any rate S follows directly (proRataEnd).
+  // Closed-form break-even rate for the pro-rata rule (see the top); 0 if
+  // the cash flows alone empty the portfolio. If `out` is given it receives
+  // [G_end, A_end, N_end, I_end], from which the ending balance at any rate
+  // S follows directly (proRataEnd).
   function proRataBreakEven(d, start, ws, wb, wi, out) {
-    const { fs, fb, fi, fI, months, rebalanceEvery, inc } = d;
-    const R = inc ? inc.rate : 0;
-    const incStart = inc ? inc.startMonth : Infinity;
-    const adjusted = inc ? inc.adjusted : false;
+    const { fs, fb, fi, fI, months, rebalanceEvery, flows } = d;
+    const hasFlows = flows.length > 0;
     let A = 1; // sum I_j / G_j, month 0 included
-    let B = incStart <= 0 ? 1 : 0; // sum of income factors / G_j
-    let min = (12 + R * B) / A;
+    let N = hasFlows ? 12 * flowAt(flows, 0, 1) : 0; // sum 12 n_j / G_j
+    let min = (12 + N) / A;
     let gBlock = 1; // cumulative growth at the last rebalance
     let bs = ws;
     let bb = wb;
@@ -139,8 +165,8 @@
       infl *= fI[t];
       g = gBlock * (bs + bb + bi);
       A += infl / g;
-      if (m >= incStart) B += (adjusted ? infl : 1) / g;
-      const v = (12 + R * B) / A;
+      if (hasFlows) N += (12 * flowAt(flows, m, infl)) / g;
+      const v = (12 + N) / A;
       if (v < min) min = v;
       if (rebalanceEvery && (m + 1) % rebalanceEvery === 0) {
         gBlock = g;
@@ -152,23 +178,23 @@
     if (out) {
       out[0] = g;
       out[1] = A;
-      out[2] = B;
+      out[2] = N;
       out[3] = infl;
     }
-    return min;
+    return Math.max(0, min);
   }
 
   // Ending balance in start-of-retirement dollars (units of P) at rate S,
   // from proRataBreakEven's out; 0 if the cycle ran out (S >= its rate r).
-  function proRataEnd(o, S, R, r) {
+  function proRataEnd(o, S, r) {
     if (S >= r) return 0;
-    return Math.max(0, (o[0] * (1 - (S / 12) * o[1] + (R / 12) * o[2])) / o[3]);
+    return Math.max(0, (o[0] * (1 - (S / 12) * o[1] + o[2] / 12)) / o[3]);
   }
 
   // Bonds-first rules: ending balance in start-of-retirement dollars (units
   // of P) at rate S, or -1 if the cycle ran out on the way.
   function orderEnd(d, start, S, ws, wb, wi) {
-    const { fs, fb, fi, fI, months, rule, inc } = d;
+    const { fs, fb, fi, fI, months, rule, flows } = d;
     const b = scratch;
     b[0] = ws;
     b[1] = wb;
@@ -183,7 +209,7 @@
         b[2] *= fi[t];
         infl *= fI[t];
       }
-      withdraw(b, (S / 12) * infl - incomeAt(inc, m, infl), rule);
+      withdraw(b, (S / 12) * infl - flowAt(flows, m, infl), rule);
       total = b[0] + b[1] + b[2];
       if (total <= 0) return -1;
     }
@@ -328,7 +354,6 @@
     const survived = new Int32Array(count);
     const ends = new Float64Array(count * 10);
     const st = {}; // orderSwr's candidate cycles, carried between allocations
-    const R = d.inc ? d.inc.rate : 0;
     const rates = new Float64Array(numCycles);
     const parts = new Float64Array(numCycles * 4);
     const atSwr = new Float64Array(numCycles);
@@ -357,8 +382,8 @@
         worst[k] = minIdx;
         for (let c = 0; c < numCycles; c++) {
           const oc = parts.subarray(c * 4, c * 4 + 4);
-          atSwr[c] = proRataEnd(oc, min, R, rates[c]);
-          atUser[c] = proRataEnd(oc, userRate, R, rates[c]);
+          atSwr[c] = proRataEnd(oc, min, rates[c]);
+          atUser[c] = proRataEnd(oc, userRate, rates[c]);
         }
       } else {
         const r = orderSwr(d, numCycles, ws, wb, wi, st, atSwr);
@@ -434,5 +459,5 @@
     return { cagr, mdd, mar: mdd < 0 ? cagr / -mdd : Infinity, sharpe, sortino };
   }
 
-  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, incomeAt, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
+  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, flowAt, cashFlows, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
 })(globalThis);

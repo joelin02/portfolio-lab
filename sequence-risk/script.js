@@ -36,6 +36,10 @@
   const incomeAmountInput = document.getElementById('income-amount');
   const incomeStartInput = document.getElementById('income-start');
   const incomeAdjustedInput = document.getElementById('income-adjusted');
+  // Planned spending changes, the one record of them (readConfig reads it):
+  // { more, amount (dollars/yr), startYear (1 = first year), years (0 =
+  // through the end), adjusted }.
+  const spendChanges = [];
   const runButton = document.getElementById('run-backtest');
   const runStatusEl = document.getElementById('run-status');
   const resultsSection = document.getElementById('results-section');
@@ -479,7 +483,10 @@
 
   // Everything the backtest and the optimizer need from the form.
   // Rebalancing only applies to the pro-rata rule; the bonds-first rules
-  // let the mix drift by design. income is null when none is entered.
+  // let the mix drift by design. income is null when none is entered;
+  // spendingChanges lists the planned changes with an amount (see
+  // spendChanges below), each signed (+ spend more, - spend less) with its
+  // months [startMonth, endMonth).
   function readConfig() {
     const rule = withdrawalRule();
     const incomeAnnual = Number(incomeAmountInput.value) || 0;
@@ -502,6 +509,20 @@
           inflationAdjusted: incomeAdjustedInput.checked,
         }
         : null,
+      spendingChanges: spendChanges
+        .filter((c) => c.amount > 0)
+        .map((c) => {
+          const startYear = Math.max(1, Math.round(c.startYear) || 1);
+          const years = Math.round(c.years) || 0; // 0 = through the end
+          return {
+            annual: c.more ? c.amount : -c.amount,
+            startYear,
+            years,
+            startMonth: (startYear - 1) * 12,
+            endMonth: years > 0 ? (startYear - 1 + years) * 12 : Infinity,
+            inflationAdjusted: c.adjusted,
+          };
+        }),
     };
   }
 
@@ -526,9 +547,10 @@
     trajectory[0] = config.initialPortfolio;
     const rule = config.withdrawalRule;
     const rebalanceEvery = rule === 'prorata' ? config.rebalanceEveryMonths : 0;
-    const inc = config.income
-      ? { rate: config.income.annual, startMonth: config.income.startMonth, adjusted: config.income.inflationAdjusted }
-      : null;
+    // Income and spending changes, in dollars, kept apart only so the
+    // month-by-month table can show each; the withdrawal uses both.
+    const incomeFlows = Core.cashFlows({ income: config.income }, 1);
+    const changeFlows = Core.cashFlows({ spendingChanges: config.spendingChanges }, 1);
 
     let spending = config.annualSpending / 12;
     let infl = 1;
@@ -570,8 +592,9 @@
         infl *= inflGrowth[si];
       }
 
-      const income = Core.incomeAt(inc, m, infl);
-      Core.withdraw(b, spending - income, rule);
+      const income = Core.flowAt(incomeFlows, m, infl);
+      const change = -Core.flowAt(changeFlows, m, infl); // + spend more
+      Core.withdraw(b, spending + change - income, rule);
 
       const totalAfterWithdrawal = b[0] + b[1] + b[2];
       trajectory[m + 1] = totalAfterWithdrawal;
@@ -599,7 +622,8 @@
           bondPrice: timeline.bondPrices[ti],
           synthPrice: timeline.synthPrices[ti],
           inflPrice: timeline.inflPrices[ti],
-          spending,
+          spending: spending + change,
+          change,
           income,
           stockBalance: b[0],
           bondBalance: b[1],
@@ -910,6 +934,8 @@
     liveIncomeStart.disabled = !income;
     liveIncomeAdjusted.checked = incomeAdjustedInput.checked;
     liveIncomeAdjusted.disabled = !income;
+    // Spending-change notes ("starts after the retirement ends") follow the years.
+    document.querySelectorAll('#spend-change-list .spend-change').forEach((r) => r.refreshWhen());
   }
 
   // The two dollar amounts can also be typed. The box shows the formatted
@@ -1036,6 +1062,82 @@
   dragSliders.forEach((slider) => slider.addEventListener('change', endDrag));
   window.addEventListener('pointerup', endDrag);
 
+  // ---------------------------------------------------------------------
+  // Spending changes: rows of "spend more/less $X a year, from year Y for Z
+  // years". Each edit reruns the backtest like any other live control.
+  // ---------------------------------------------------------------------
+  const changeList = document.getElementById('spend-change-list');
+  const changeAdd = document.getElementById('spend-change-add');
+
+  function renderChanges() {
+    changeList.replaceChildren(...spendChanges.map(changeRow));
+  }
+
+  function changeRow(c) {
+    const row = document.createElement('div');
+    row.className = 'spend-change';
+    row.innerHTML = `
+      <div class="spend-change-line">
+        <select class="sc-dir" aria-label="Spend more or less">
+          <option value="more">Spend more</option>
+          <option value="less">Spend less</option>
+        </select>
+        <input type="text" class="amount-input sc-amount" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Amount per year" placeholder="20k" title="Dollars per year (e.g. 20000 or 20k)"><span class="amount-unit">/yr</span>
+        <button type="button" class="sc-remove" aria-label="Remove this change" title="Remove">×</button>
+      </div>
+      <div class="spend-change-line">
+        <label>from year <input type="number" class="sc-start" min="1" step="1" aria-label="First year of the change"></label>
+        <label>for <input type="number" class="sc-years" min="0" step="1" placeholder="all" aria-label="Number of years (blank = through the end)"> yrs</label>
+        <label class="sc-adj" title="On: the amount is in today’s dollars and rises with inflation. Off: a fixed dollar amount."><input type="checkbox"> + inflation</label>
+      </div>
+      <div class="sc-when"></div>`;
+    const dir = row.querySelector('.sc-dir');
+    const amount = row.querySelector('.sc-amount');
+    const start = row.querySelector('.sc-start');
+    const years = row.querySelector('.sc-years');
+    const adj = row.querySelector('.sc-adj input');
+    const when = row.querySelector('.sc-when');
+    dir.value = c.more ? 'more' : 'less';
+    amount.value = c.amount ? formatDollars(c.amount) : '';
+    start.value = c.startYear;
+    years.value = c.years || '';
+    adj.checked = c.adjusted;
+    const showWhen = () => {
+      const y = Math.round(c.years) || 0;
+      const sy = Math.max(1, Math.round(c.startYear) || 1);
+      const total = Number(yearsInput.value) || 0;
+      const past = total && sy > total ? ' — starts after the retirement ends, so it has no effect' : '';
+      when.textContent = c.amount > 0 ? `${c.more ? '+' : '−'}${formatDollars(c.amount)}/yr ${describeChangeYears({ startYear: sy, years: y })}${past}` : 'Enter an amount';
+    };
+    const changed = () => { showWhen(); refreshDerivedState(); };
+    dir.addEventListener('change', () => { c.more = dir.value === 'more'; changed(); });
+    amount.addEventListener('input', () => {
+      const v = Math.round(parseAmount(amount.value));
+      c.amount = v >= 0 ? v : 0;
+      changed();
+    });
+    amount.addEventListener('focus', () => { amount.value = amount.value.replace(/[$,]/g, ''); amount.select(); });
+    amount.addEventListener('blur', () => { amount.value = c.amount ? formatDollars(c.amount) : ''; });
+    amount.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); amount.blur(); } });
+    start.addEventListener('input', () => { c.startYear = Number(start.value) || 1; changed(); });
+    years.addEventListener('input', () => { c.years = Math.max(0, Number(years.value) || 0); changed(); });
+    adj.addEventListener('change', () => { c.adjusted = adj.checked; changed(); });
+    row.querySelector('.sc-remove').addEventListener('click', () => {
+      spendChanges.splice(spendChanges.indexOf(c), 1);
+      renderChanges();
+      refreshDerivedState();
+    });
+    row.refreshWhen = showWhen;
+    showWhen();
+    return row;
+  }
+
+  changeAdd.addEventListener('click', () => {
+    spendChanges.push({ more: true, amount: 0, startYear: 1, years: 10, adjusted: true });
+    renderChanges();
+    changeList.lastElementChild.querySelector('.sc-amount').focus();
+  });
+
   // One sentence on the spending rule and any extra income, shared with
   // the optimizer's summary.
   function describeSpendingSetup(config) {
@@ -1045,11 +1147,25 @@
       'bond-first': 'Spending was taken from bonds first, then inflation-adjusted bonds, then stocks, with no rebalancing.',
       'bonds-even': 'Spending was taken from bonds and inflation-adjusted bonds equally (either one covers the other once it runs out), then stocks, with no rebalancing.',
     }[config.withdrawalRule];
-    if (!config.income) return ruleText;
+    let text = ruleText;
     const inc = config.income;
-    const when = inc.startMonth === 0 ? 'from the start' : `starting ${inc.startYears} year${inc.startYears === 1 ? '' : 's'} in`;
-    const how = inc.inflationAdjusted ? 'in today’s dollars, raised with inflation' : 'a fixed amount, not raised with inflation';
-    return `${ruleText} Additional income of ${formatDollars(inc.annual)}/year (${how}) is received ${when}; only spending above it comes out of the portfolio, and any surplus is added to it.`;
+    if (inc) {
+      const when = inc.startMonth === 0 ? 'from the start' : `starting ${inc.startYears} year${inc.startYears === 1 ? '' : 's'} in`;
+      const how = inc.inflationAdjusted ? 'in today’s dollars, raised with inflation' : 'a fixed amount, not raised with inflation';
+      text += ` Additional income of ${formatDollars(inc.annual)}/year (${how}) is received ${when}; only spending above it comes out of the portfolio, and any surplus is added to it.`;
+    }
+    const changes = config.spendingChanges;
+    if (changes.length) {
+      const one = (c) => `${c.annual > 0 ? '+' : '−'}${formatDollars(Math.abs(c.annual))}/year ${describeChangeYears(c)}${c.inflationAdjusted ? '' : ' (fixed, not raised with inflation)'}`;
+      text += ` Spending changes: ${changes.map(one).join('; ')}.`;
+    }
+    return text;
+  }
+
+  function describeChangeYears(c) {
+    if (!c.years) return c.startYear === 1 ? 'for the whole retirement' : `from year ${c.startYear} on`;
+    if (c.years === 1) return `in year ${c.startYear}`;
+    return `in years ${c.startYear}–${c.startYear + c.years - 1}`;
   }
 
   // ---------------------------------------------------------------------
@@ -1066,7 +1182,8 @@
     { label: 'Bond price', hint: 'From your bond CSV', csv: (r) => r.bondPrice, cell: (r) => formatPrice(r.bondPrice) },
     { label: 'Infl-adj bond price', hint: 'Synthetic: the inflation index compounded at your real yield', csv: (r) => r.synthPrice.toFixed(4), cell: (r) => formatPrice(r.synthPrice) },
     { label: 'Inflation index', hint: 'From your inflation CSV', csv: (r) => r.inflPrice, cell: (r) => formatPrice(r.inflPrice) },
-    { label: 'Spending', hint: 'Spent this month (annual spending / 12, inflated)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending) },
+    { label: 'Spending', hint: 'Spent this month (annual spending / 12, inflated, plus any spending changes in effect)', csv: (r) => r.spending.toFixed(2), cell: (r) => formatDollars(r.spending) },
+    { label: 'Spending change', hint: 'Part of this month’s spending from your spending changes (+ more, − less)', csv: (r) => r.change.toFixed(2), cell: (r) => (r.change ? `${r.change > 0 ? '+' : '−'}${formatDollars(Math.abs(r.change))}` : '') },
     { label: 'Income', hint: 'Additional retirement income received this month; only the rest of spending comes out of the portfolio', csv: (r) => r.income.toFixed(2), cell: (r) => (r.income ? formatDollars(r.income) : '') },
     { label: 'Stock balance', hint: 'Held in stocks at month end', csv: (r) => r.stockBalance.toFixed(2), cell: (r) => formatDollars(r.stockBalance) },
     { label: 'Bond balance', hint: 'Held in bonds at month end', csv: (r) => r.bondBalance.toFixed(2), cell: (r) => formatDollars(r.bondBalance) },

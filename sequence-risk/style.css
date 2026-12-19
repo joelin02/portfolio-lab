@@ -1996,3 +1996,53 @@
 .lab-shared .data-note { margin: 4px 0 12px; font-size: 13px; color: var(--text-secondary); }
 #view-chart .lab-data-slot { margin-bottom: 24px; }
 #view-chart .returns-wrap { margin-top: 36px; }
+
+/* Spending changes: a list of "spend more/less $X a year, from year Y for
+   Z years" rows under the live settings. */
+:is(#view-seq, .lab-shared) .spend-changes {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+:is(#view-seq, .lab-shared) .spend-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:is(#view-seq, .lab-shared) .spend-changes-add,
+:is(#view-seq, .lab-shared) .sc-remove {
+  font: inherit;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+:is(#view-seq, .lab-shared) .spend-changes-add:hover,
+:is(#view-seq, .lab-shared) .sc-remove:hover { border-color: var(--text-secondary); }
+:is(#view-seq, .lab-shared) .spend-changes-list:not(:empty) { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+:is(#view-seq, .lab-shared) .spend-change {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+:is(#view-seq, .lab-shared) .spend-change-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+:is(#view-seq, .lab-shared) .spend-change-line label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+:is(#view-seq, .lab-shared) .spend-change select,
+:is(#view-seq, .lab-shared) .spend-change input[type="number"],
+:is(#view-seq, .lab-shared) .spend-change .sc-amount {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface, #17191f);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+:is(#view-seq, .lab-shared) .spend-change .sc-amount { width: 9ch; }
+:is(#view-seq, .lab-shared) .spend-change input[type="number"] { width: 7.5ch; }
+:is(#view-seq, .lab-shared) .spend-change .sc-remove { margin-left: auto; padding: 0 8px; line-height: 22px; }
+:is(#view-seq, .lab-shared) .spend-change .sc-adj input { accent-color: var(--series-stock); }
+:is(#view-seq, .lab-shared) .sc-when { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+:is(#view-seq, .lab-shared) .spend-changes .spend-slider-hint { margin-top: 8px; }

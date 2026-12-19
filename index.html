@@ -315,6 +315,14 @@
                   <label class="live-range"><span>Income starts after <strong id="live-income-start-value"></strong></span><input type="range" id="live-income-start" min="0" max="30" step="1"></label>
                   <label class="live-check"><input type="checkbox" id="live-income-adjusted"><span>Raise the income with inflation</span></label>
                 </div>
+                <div class="spend-changes">
+                  <div class="spend-changes-head">
+                    <span>Spending changes</span>
+                    <button type="button" class="spend-changes-add" id="spend-change-add">+ Add a change</button>
+                  </div>
+                  <div class="spend-changes-list" id="spend-change-list"></div>
+                  <p class="spend-slider-hint" id="spend-changes-hint">Spend more or less than your base spending for a stretch of years: travel early on, a mortgage that ends, long-term care late in life. Add as many as you like; they stack.</p>
+                </div>
               </div>
             </div>
             <div class="form-fields" hidden>

@@ -74,9 +74,7 @@
       months,
       rebalanceEvery: config.rebalanceEveryMonths,
       rule: config.withdrawalRule,
-      inc: config.income
-        ? { rate: config.income.annual / config.initialPortfolio, startMonth: config.income.startMonth, adjusted: config.income.inflationAdjusted }
-        : null,
+      flows: Core.cashFlows(config, config.initialPortfolio),
       userRate: config.annualSpending / config.initialPortfolio,
     };
 
@@ -387,7 +385,7 @@
     const nearTop = res.ranked.filter((i) => res.swr[i] >= bestSwr - 0.001);
     const richest = nearTop.reduce((a, b2) => (endVal(b2, 'median', 'swr') > endVal(a, 'median', 'swr') ? b2 : a), best);
     lines.push(`<div>At its own safe rate, the best allocation's median period ended with ${money(endVal(best, 'median', 'swr'))} in today's dollars (10th percentile ${money(endVal(best, 'p10', 'swr'))}, highest ${money(endVal(best, 'max', 'swr'))}).${richest !== best ? ` Among the allocations within 0.10 points of the best rate, ${allocShort(grid[richest])} left the most behind: a median of ${money(endVal(richest, 'median', 'swr'))} at a ${pct(res.swr[richest])} rate.` : ''}</div>`);
-    lines.push(`<div>${App.describeSpendingSetup(config).replace(/was taken/g, 'is taken')}${config.income ? ' The safe withdrawal rate is total spending, income included, as a share of the starting portfolio.' : ''}</div>`);
+    lines.push(`<div>${App.describeSpendingSetup(config).replace(/was taken/g, 'is taken')}${config.income || config.spendingChanges.length ? ' The safe withdrawal rate is the base spending as a share of the starting portfolio; income and spending changes come on top of it.' : ''}</div>`);
     lines.push(`<div class="muted">${near.toLocaleString()} allocation${near === 1 ? '' : 's'} come${near === 1 ? 's' : ''} within 0.10 points of the best. ${near > 20 ? 'The top is a broad plateau rather than a single point, so treat the exact winner loosely. Anything in the brightest zone did about as well in history.' : 'The top is fairly sharp.'} History is one sample: the best mix for these past periods is not guaranteed to be the best for yours.</div>`);
     statsEl.innerHTML = lines.join('');
   }
