@@ -939,6 +939,7 @@
     liveIncomeAdjusted.checked = incomeAdjustedInput.checked;
     liveIncomeAdjusted.disabled = !income;
     renderSpendingChart(config);
+    saveSettings();
     // Spending-change notes ("starts after the retirement ends") follow the years.
     document.querySelectorAll('#spend-change-list .spend-change').forEach((r) => r.refreshWhen());
   }
@@ -1598,9 +1599,96 @@
     }
   });
 
-  // Initial paint: allocation inputs already have default values (70/15/15)
-  // and nothing's loaded yet, so this just shows the correct starting
-  // total and the "load data" prompt.
+  // ---------------------------------------------------------------------
+  // Remembered settings: every setting, spending changes included, is kept
+  // in this browser's localStorage while "Remember the files and my
+  // settings on this device" is on (the same switch that keeps the data
+  // files, data/data.js), and put back on the next visit.
+  // ---------------------------------------------------------------------
+  const SETTINGS_KEY = 'lab-seq-settings';
+  const settingsSavedEl = document.getElementById('settings-saved');
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+    del: (k) => { try { localStorage.removeItem(k); } catch { /* storage off */ } },
+  };
+  const remembering = () => store.get('lab-remember') !== '0';
+
+  function collectSettings() {
+    return {
+      v: 1,
+      initialPortfolio: initialPortfolioInput.value,
+      years: yearsInput.value,
+      spending: spendingInput.value,
+      spendMax: spendSliderMax.value,
+      realYield: realYieldInput.value,
+      alloc: [allocStockInput.value, allocBondInput.value, allocInflationInput.value],
+      rule: withdrawalRule(),
+      rebalance: rebalanceFreqInput.value,
+      income: { amount: incomeAmountInput.value, start: incomeStartInput.value, adjusted: incomeAdjustedInput.checked },
+      changes: spendChanges.map((c) => ({ ...c })),
+    };
+  }
+
+  function applySettings(o) {
+    if (!o || o.v !== 1) return;
+    const put = (input, v) => { if (v !== undefined && v !== null) input.value = v; };
+    put(initialPortfolioInput, o.initialPortfolio);
+    put(yearsInput, o.years);
+    put(spendingInput, o.spending);
+    put(spendSliderMax, o.spendMax);
+    put(realYieldInput, o.realYield);
+    if (Array.isArray(o.alloc)) [allocStockInput, allocBondInput, allocInflationInput].forEach((el, i) => put(el, o.alloc[i]));
+    const rule = o.rule && document.querySelector(`input[name="withdrawal-rule"][value="${o.rule}"]`);
+    if (rule) rule.checked = true;
+    put(rebalanceFreqInput, o.rebalance);
+    if (o.income) {
+      put(incomeAmountInput, o.income.amount);
+      put(incomeStartInput, o.income.start);
+      incomeAdjustedInput.checked = !!o.income.adjusted;
+    }
+    spendChanges.length = 0;
+    (Array.isArray(o.changes) ? o.changes : []).forEach((c) => spendChanges.push({
+      more: c.more !== false,
+      amount: Number(c.amount) || 0,
+      startYear: Number(c.startYear) || 1,
+      years: Number(c.years) || 0,
+      adjusted: c.adjusted !== false,
+      note: String(c.note || '').slice(0, 40),
+      slot: Number.isInteger(c.slot) ? c.slot : 0,
+    }));
+    renderChanges();
+    applyRule();
+  }
+
+  // Saved a moment after the last change, not on every slider frame.
+  let saveTimer = 0;
+  function saveSettings() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!remembering()) {
+        store.del(SETTINGS_KEY);
+        settingsSavedEl.textContent = '';
+        return;
+      }
+      settingsSavedEl.textContent = store.set(SETTINGS_KEY, JSON.stringify(collectSettings())) ? 'Settings remembered on this device' : '';
+    }, 300);
+  }
+
+  const DEFAULT_SETTINGS = collectSettings();
+  document.getElementById('settings-reset').addEventListener('click', () => {
+    applySettings(DEFAULT_SETTINGS);
+    refreshDerivedState();
+  });
+  // Turning "remember" off forgets the settings too; on saves them now.
+  document.getElementById('data-remember')?.addEventListener('change', saveSettings);
+
+  if (remembering()) {
+    try { applySettings(JSON.parse(store.get(SETTINGS_KEY) || 'null')); } catch { /* unreadable: keep defaults */ }
+  }
+
+  // Initial paint: shows the correct starting total and the "load data"
+  // prompt (or, with remembered files, the backtest).
   refreshDerivedState();
 
   // What optimizer-ui.js needs from this page: shared formatters and a way
