@@ -2203,3 +2203,19 @@
 :is(#view-seq, .lab-shared) .sc-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 :is(#view-seq, .lab-shared) .sc-check input { accent-color: var(--series-stock); }
 :is(#view-seq, .lab-shared) .spend-infl-note { margin: 6px 0 0; font-size: 11.5px; }
+
+/* Income (money in, teal) and spending (money out, blue): the same badge on
+   the settings and on their chart */
+:is(#view-seq, .lab-shared) .flow-badge { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin-right: 7px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 2px; color: #0f1115; flex: none; }
+:is(#view-seq, .lab-shared) .flow-in { background: #00a888; }
+:is(#view-seq, .lab-shared) .flow-out { background: #338ced; }
+:is(#view-seq, .lab-shared) .spend-chart-section.flow-in-edge { border-left: 3px solid #00a888; }
+:is(#view-seq, .lab-shared) .spend-chart-section.flow-out-edge { border-left: 3px solid #338ced; }
+:is(#view-seq, .lab-shared) .flow-head { display: inline-flex; align-items: center; }
+:is(#view-seq, .lab-shared) .flow-link { font: inherit; font-size: 11.5px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+:is(#view-seq, .lab-shared) .flow-head .flow-link { margin-left: 8px; }
+:is(#view-seq, .lab-shared) .sc-leg-go { cursor: pointer; }
+:is(#view-seq, .lab-shared) .spend-chart svg [data-slot] { transition: opacity 0.12s; }
+:is(#view-seq, .lab-shared) .spend-change { transition: border-color 0.12s; }
+:is(#view-seq, .lab-shared) .spend-change:hover { border-color: var(--text-secondary); }
+:is(#view-seq, .lab-shared) .flow-hot { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }

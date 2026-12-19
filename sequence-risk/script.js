@@ -1156,15 +1156,43 @@
   const changeList = document.getElementById('spend-change-list');
 
   function renderFlows() {
+    clearHighlights(); // a removed card never gets its pointerleave
     incomeList.replaceChildren(...incomes.map((c) => flowCard(c, incomes, 'income')));
     changeList.replaceChildren(...spendChanges.map((c) => flowCard(c, spendChanges, 'change')));
   }
+
+  // Ties the settings to the two bar charts: pointing at a setting picks out
+  // its bars, pointing at a legend entry picks out its setting.
+  function clearHighlights() {
+    if (window.SpendingChart) ['income', 'spend'].forEach((k) => window.SpendingChart.highlight(k, null));
+  }
+  function linkHover(el, kind, slot) {
+    el.addEventListener('pointerenter', () => window.SpendingChart?.highlight(kind, slot));
+    el.addEventListener('pointerleave', clearHighlights);
+  }
+  [spendSlider, spendSlider.closest('.spend-slider-row').querySelector('.spend-slider-head-2')].forEach((el) => linkHover(el, 'spend', 'base'));
+  document.addEventListener('flowlink', (e) => {
+    const { kind, type, slot } = e.detail;
+    document.querySelectorAll('.flow-hot').forEach((el) => el.classList.remove('flow-hot'));
+    if (slot === null) return;
+    const target = slot === 'base'
+      ? document.querySelector('.spend-slider-head-2')
+      : (kind === 'income' ? incomeList : changeList).querySelector(`[data-slot="${slot}"]`);
+    if (!target) return;
+    target.classList.add('flow-hot');
+    if (type === 'go') target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => {
+    document.getElementById(b.dataset.goto).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
 
   function flowCard(c, list, kind) {
     const isIncome = kind === 'income';
     const what = isIncome ? 'income' : 'change';
     const row = document.createElement('div');
     row.className = 'spend-change';
+    row.dataset.slot = c.slot;
+    linkHover(row, isIncome ? 'income' : 'spend', c.slot);
     row.innerHTML = `
       <div class="spend-change-line">
         <span class="sc-swatch" aria-hidden="true"></span>

@@ -41,6 +41,31 @@
 
     let last = null;
 
+    // Link to the settings: pointing at a card (or at Annual spending)
+    // fades every other color here; pointing at a legend entry marks its
+    // card, and clicking goes to it (script.js listens for 'flowlink').
+    const slotOf = (s) => (s.change ? s.change.slot : 'base');
+    let hot = null;
+    const applyHot = () => [svgEl, legendEl].forEach((box) => box.querySelectorAll('[data-slot]').forEach((g) => {
+      g.style.opacity = hot === null || g.dataset.slot === hot ? '' : 0.25;
+    }));
+    const highlight = (slot) => {
+      // No match (e.g. a card still at $0): leave the chart as it is.
+      hot = slot !== null && svgEl.querySelector(`[data-slot="${slot}"]`) ? String(slot) : null;
+      applyHot();
+    };
+    const tell = (type, slot) => root.dispatchEvent(new CustomEvent('flowlink', { bubbles: true, detail: { kind, type, slot } }));
+    legendEl.addEventListener('pointerover', (e) => {
+      const it = e.target.closest('[data-slot]');
+      highlight(it ? it.dataset.slot : null);
+      tell('hover', it ? it.dataset.slot : null);
+    });
+    legendEl.addEventListener('pointerleave', () => { highlight(null); tell('hover', null); });
+    legendEl.addEventListener('click', (e) => {
+      const it = e.target.closest('[data-slot]');
+      if (it) tell('go', it.dataset.slot);
+    });
+
     // Each series: { key, label, color, values[year-1] (signed, today's $) }.
     function buildSeries(config, infl, actual, band) {
       const years = config.years;
@@ -135,7 +160,7 @@
         return `${amt}, ${end}${c.inflationAdjusted ? '' : ', fixed'}`;
       };
       legendEl.innerHTML = series.map((s) => `
-        <span class="sc-leg"><span class="sc-leg-sw" style="background:${s.color}"></span><span class="sc-leg-name">${escapeHtml(s.label)}</span><span class="sc-leg-amt">${s.change ? changeText(s.change) : `${fmt(config.annualSpending)}/yr${config.strategy && config.strategy.kind === 'gk' ? ' to start' : ''}`}</span></span>`).join('')
+        <span class="sc-leg sc-leg-go" data-slot="${slotOf(s)}" title="Go to this setting"><span class="sc-leg-sw" style="background:${s.color}"></span><span class="sc-leg-name">${escapeHtml(s.label)}</span><span class="sc-leg-amt">${s.change ? changeText(s.change) : `${fmt(config.annualSpending)}/yr${config.strategy && config.strategy.kind === 'gk' ? ' to start' : ''}`}</span></span>`).join('')
         + (showBand ? `<span class="sc-leg"><span class="sc-leg-range"></span><span class="sc-leg-name">Range across periods</span><span class="sc-leg-amt">10th–90th percentile</span></span>` : '')
         + (series.some((x) => x.values.some((v) => v < 0)) ? `<span class="sc-leg"><span class="sc-leg-tick"></span><span class="sc-leg-name">Total spending</span></span>` : '')
         + (isGk && actual && d3.range(years).some(isRed) ? `<span class="sc-leg"><span class="sc-leg-sw" style="background:${CUT}"></span><span class="sc-leg-name">${floor ? 'Cut (▼) or below the floor' : 'Cut (▼)'}</span></span>` : '')
@@ -181,7 +206,7 @@
       // Bars: a 1px surface gap between stacked segments.
       const gap = 1;
       for (const s of stacks) {
-        svg.append('g').selectAll('rect').data(s.segs.map((seg, k) => ({ seg, k })).filter((d) => d.seg)).join('rect')
+        svg.append('g').attr('data-slot', slotOf(s)).selectAll('rect').data(s.segs.map((seg, k) => ({ seg, k })).filter((d) => d.seg)).join('rect')
           .attr('x', (d) => x(d.k + 1)).attr('width', x.bandwidth())
           .attr('y', (d) => y(d.seg[1]) + gap / 2)
           .attr('height', (d) => Math.max(0.5, y(d.seg[0]) - y(d.seg[1]) - gap))
@@ -224,6 +249,8 @@
         svg.append('path').attr('class', 'sc-income').attr('d', d3.line()(pts));
       }
 
+      applyHot();
+
       // Hover: the whole year column is the target.
       const hover = svg.append('rect').attr('class', 'sc-hover').attr('y', M.top).attr('height', H - M.top - M.bottom).attr('width', x.step()).attr('opacity', 0);
       svg.append('g').selectAll('rect').data(d3.range(years)).join('rect')
@@ -261,9 +288,9 @@
       render(last.config, last.infl, last.actual, last.band);
     }).observe(root);
 
-    return render;
+    return { render, highlight };
   }
 
-  const charts = [createChart('spend', 'spend-chart'), createChart('income', 'income-chart')];
-  window.SpendingChart = { render: (...args) => charts.forEach((draw) => draw(...args)), color };
+  const charts = { spend: createChart('spend', 'spend-chart'), income: createChart('income', 'income-chart') };
+  window.SpendingChart = { render: (...args) => Object.values(charts).forEach((c) => c.render(...args)), highlight: (kind, slot) => charts[kind].highlight(slot), color };
 })();

@@ -278,14 +278,14 @@
                 <input type="range" id="live-portfolio" class="live-portfolio" min="0" max="1000" step="1">
                 <div class="spend-slider-foot"><span>$10k</span><span class="spend-slider-hint">Every slider reruns the backtest as you drag. While you drag, the chart's vertical axis only grows; it refits when you let go.</span><span>$20M</span></div>
                 <div class="spend-slider-head spend-slider-head-2">
-                  <span class="spend-slider-label"><label for="spend-slider">Annual spending</label> <input type="text" class="amount-input" id="spend-slider-dollars" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Annual spending in dollars" title="Type an amount (e.g. 40000 or 40k) or a rate (e.g. 3.5%) and press Enter"><span class="amount-unit">/yr</span> <span id="spend-slider-rate"></span></span>
+                  <span class="spend-slider-label"><span class="flow-badge flow-out" aria-hidden="true">↑</span><label for="spend-slider">Annual spending</label> <input type="text" class="amount-input" id="spend-slider-dollars" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Annual spending in dollars" title="Type an amount (e.g. 40000 or 40k) or a rate (e.g. 3.5%) and press Enter"><span class="amount-unit">/yr</span> <span id="spend-slider-rate"></span></span>
                 </div>
                 <input type="range" id="spend-slider" min="0" max="10" step="0.05" value="4">
                 <div class="spend-slider-foot">
                   <span>0%</span>
                   <label class="spend-slider-max">up to <input type="number" id="spend-slider-max" min="1" max="100" step="1" value="10">% of the starting portfolio</label>
                 </div>
-                <p class="spend-slider-hint spend-infl-note" id="spend-infl-note"></p>
+                <p class="spend-slider-hint spend-infl-note"><span id="spend-infl-note"></span> <button type="button" class="flow-link" data-goto="spend-chart-section" title="Scroll to the chart">See chart</button></p>
                 <div class="alloc-sliders">
                   <label class="alloc-slider data-stock"><span class="alloc-slider-name"><span class="data-swatch data-stock"></span>Stocks</span><input type="range" id="alloc-slider-stock" min="0" max="100" step="1" value="70"><strong id="alloc-slider-stock-value">70%</strong></label>
                   <label class="alloc-slider data-bond"><span class="alloc-slider-name"><span class="data-swatch data-bond"></span>Bonds</span><input type="range" id="alloc-slider-bond" min="0" max="100" step="1" value="15"><strong id="alloc-slider-bond-value">15%</strong></label>
@@ -336,7 +336,7 @@
                 </div>
                 <div class="spend-changes">
                   <div class="spend-changes-head">
-                    <span>Additional income</span>
+                    <span class="flow-head"><span class="flow-badge flow-in" aria-hidden="true">↓</span>Additional income <button type="button" class="flow-link" data-goto="income-chart-section" title="Scroll to the chart">See chart</button></span>
                     <button type="button" class="spend-changes-add" id="income-add">+ Add income</button>
                   </div>
                   <div class="spend-changes-list" id="income-list"></div>
@@ -344,7 +344,7 @@
                 </div>
                 <div class="spend-changes">
                   <div class="spend-changes-head">
-                    <span>Spending changes</span>
+                    <span class="flow-head"><span class="flow-badge flow-out" aria-hidden="true">↑</span>Spending changes <button type="button" class="flow-link" data-goto="spend-chart-section" title="Scroll to the chart">See chart</button></span>
                     <button type="button" class="spend-changes-add" id="spend-change-add">+ Add a change</button>
                   </div>
                   <div class="spend-changes-list" id="spend-change-list"></div>
@@ -576,23 +576,23 @@
           </div>
         </section>
 
-        <section class="spend-chart-section" id="spend-chart-section" aria-labelledby="spend-chart-title">
-          <h2 class="section-title" id="spend-chart-title">Spending by year</h2>
-          <p class="spend-chart-note" id="spend-chart-note"></p>
-          <div class="spend-chart-legend" id="spend-chart-legend"></div>
-          <div class="spend-chart" id="spend-chart">
-            <svg id="spend-chart-svg" role="img" aria-label="Bar chart of yearly spending by category"></svg>
-            <div class="spend-chart-tip" id="spend-chart-tip" hidden></div>
-          </div>
-        </section>
-
-        <section class="spend-chart-section" id="income-chart-section" aria-labelledby="income-chart-title">
-          <h2 class="section-title" id="income-chart-title">Additional income by year</h2>
+        <section class="spend-chart-section flow-in-edge" id="income-chart-section" aria-labelledby="income-chart-title">
+          <h2 class="section-title" id="income-chart-title"><span class="flow-badge flow-in" aria-hidden="true">↓</span>Additional income by year</h2>
           <p class="spend-chart-note" id="income-chart-note"></p>
           <div class="spend-chart-legend" id="income-chart-legend"></div>
           <div class="spend-chart" id="income-chart">
             <svg id="income-chart-svg" role="img" aria-label="Bar chart of yearly additional income by source"></svg>
             <div class="spend-chart-tip" id="income-chart-tip" hidden></div>
+          </div>
+        </section>
+
+        <section class="spend-chart-section flow-out-edge" id="spend-chart-section" aria-labelledby="spend-chart-title">
+          <h2 class="section-title" id="spend-chart-title"><span class="flow-badge flow-out" aria-hidden="true">↑</span>Spending by year</h2>
+          <p class="spend-chart-note" id="spend-chart-note"></p>
+          <div class="spend-chart-legend" id="spend-chart-legend"></div>
+          <div class="spend-chart" id="spend-chart">
+            <svg id="spend-chart-svg" role="img" aria-label="Bar chart of yearly spending by category"></svg>
+            <div class="spend-chart-tip" id="spend-chart-tip" hidden></div>
           </div>
         </section>
         </div>
