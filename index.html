@@ -560,6 +560,16 @@
             </div>
           </div>
         </section>
+
+        <section class="spend-chart-section" aria-labelledby="spend-chart-title">
+          <h2 class="section-title" id="spend-chart-title">Spending by year</h2>
+          <p class="spend-chart-note" id="spend-chart-note"></p>
+          <div class="spend-chart-legend" id="spend-chart-legend"></div>
+          <div class="spend-chart" id="spend-chart">
+            <svg id="spend-chart-svg" role="img" aria-label="Bar chart of yearly spending by category"></svg>
+            <div class="spend-chart-tip" id="spend-chart-tip" hidden></div>
+          </div>
+        </section>
         </div>
         </div>
 
@@ -570,6 +580,7 @@
   <script src="data/data.js"></script>
   <script src="sequence-risk/optimizer-core.js"></script>
   <script src="chart/script.js"></script>
+  <script src="sequence-risk/spending-chart.js"></script>
   <script src="sequence-risk/script.js"></script>
   <script src="sequence-risk/optimizer-ui.js"></script>
   <script src="returns/returns.js"></script>

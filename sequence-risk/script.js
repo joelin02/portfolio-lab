@@ -38,7 +38,9 @@
   const incomeAdjustedInput = document.getElementById('income-adjusted');
   // Planned spending changes, the one record of them (readConfig reads it):
   // { more, amount (dollars/yr), startYear (1 = first year), years (0 =
-  // through the end), adjusted }.
+  // through the end), adjusted, note, slot }. slot is the change's color
+  // in the spending chart (1-7, 0 = "other"), kept for its whole life so
+  // removing one never repaints the rest.
   const spendChanges = [];
   const runButton = document.getElementById('run-backtest');
   const runStatusEl = document.getElementById('run-status');
@@ -521,6 +523,8 @@
             startMonth: (startYear - 1) * 12,
             endMonth: years > 0 ? (startYear - 1 + years) * 12 : Infinity,
             inflationAdjusted: c.adjusted,
+            note: (c.note || '').trim(),
+            slot: c.slot,
           };
         }),
     };
@@ -934,6 +938,7 @@
     liveIncomeStart.disabled = !income;
     liveIncomeAdjusted.checked = incomeAdjustedInput.checked;
     liveIncomeAdjusted.disabled = !income;
+    if (window.SpendingChart) window.SpendingChart.render(config, averageInflation());
     // Spending-change notes ("starts after the retirement ends") follow the years.
     document.querySelectorAll('#spend-change-list .spend-change').forEach((r) => r.refreshWhen());
   }
@@ -1078,6 +1083,10 @@
     row.className = 'spend-change';
     row.innerHTML = `
       <div class="spend-change-line">
+        <span class="sc-swatch" aria-hidden="true"></span>
+        <input type="text" class="sc-note" maxlength="40" placeholder="Note (e.g. travel, mortgage)" aria-label="Note for this change">
+      </div>
+      <div class="spend-change-line">
         <select class="sc-dir" aria-label="Spend more or less">
           <option value="more">Spend more</option>
           <option value="less">Spend less</option>
@@ -1097,6 +1106,11 @@
     const years = row.querySelector('.sc-years');
     const adj = row.querySelector('.sc-adj input');
     const when = row.querySelector('.sc-when');
+    const note = row.querySelector('.sc-note');
+    row.querySelector('.sc-swatch').style.background = changeColor(c.slot);
+    note.value = c.note || '';
+    note.addEventListener('input', () => { c.note = note.value; refreshDerivedState(); });
+    note.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); note.blur(); } });
     dir.value = c.more ? 'more' : 'less';
     amount.value = c.amount ? formatDollars(c.amount) : '';
     start.value = c.startYear;
@@ -1133,10 +1147,36 @@
   }
 
   changeAdd.addEventListener('click', () => {
-    spendChanges.push({ more: true, amount: 0, startYear: 1, years: 10, adjusted: true });
+    const used = new Set(spendChanges.map((c) => c.slot));
+    const slot = [1, 2, 3, 4, 5, 6, 7].find((k) => !used.has(k)) || 0;
+    spendChanges.push({ more: true, amount: 0, startYear: 1, years: 10, adjusted: true, note: '', slot });
     renderChanges();
-    changeList.lastElementChild.querySelector('.sc-amount').focus();
+    changeList.lastElementChild.querySelector('.sc-note').focus();
   });
+
+  // Color of a spending change in the chart and its row (see spending-chart.js).
+  function changeColor(slot) {
+    return window.SpendingChart ? window.SpendingChart.color(slot) : 'transparent';
+  }
+
+  // Average yearly inflation over the loaded data (geometric), used to show
+  // fixed-dollar amounts in today's dollars in the spending chart. null
+  // until all three files are in.
+  let inflCache = null;
+  function averageInflation() {
+    if (!stock || !bond || !inflation) return null;
+    const key = `${inflation.data.length}|${stock.data.length}|${bond.data.length}|${+inflation.data[0].date}`;
+    if (inflCache && inflCache.key === key) return inflCache.value;
+    const t = buildMonthlyTimeline();
+    let value = null;
+    if (!t.gap && t.inflGrowth && t.inflGrowth.length) {
+      let logSum = 0;
+      for (const g of t.inflGrowth) logSum += Math.log(g);
+      value = Math.exp((logSum / t.inflGrowth.length) * 12) - 1;
+    }
+    inflCache = { key, value };
+    return value;
+  }
 
   // One sentence on the spending rule and any extra income, shared with
   // the optimizer's summary.
@@ -1156,7 +1196,7 @@
     }
     const changes = config.spendingChanges;
     if (changes.length) {
-      const one = (c) => `${c.annual > 0 ? '+' : '−'}${formatDollars(Math.abs(c.annual))}/year ${describeChangeYears(c)}${c.inflationAdjusted ? '' : ' (fixed, not raised with inflation)'}`;
+      const one = (c) => `${c.note ? `${c.note}: ` : ''}${c.annual > 0 ? '+' : '−'}${formatDollars(Math.abs(c.annual))}/year ${describeChangeYears(c)}${c.inflationAdjusted ? '' : ' (fixed, not raised with inflation)'}`;
       text += ` Spending changes: ${changes.map(one).join('; ')}.`;
     }
     return text;
