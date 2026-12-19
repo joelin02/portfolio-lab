@@ -2202,6 +2202,10 @@
 :is(#view-seq, .lab-shared) .sc-field strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 :is(#view-seq, .lab-shared) .sc-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 :is(#view-seq, .lab-shared) .sc-check input { accent-color: var(--series-stock); }
+:is(#view-seq, .lab-shared) .sc-extra-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+:is(#view-seq, .lab-shared) .spend-change .sc-extra { width: 6.5ch; font: inherit; color: var(--text-primary); background: var(--surface, #17191f); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+:is(#view-seq, .lab-shared) .sc-extra-line .amount-unit { margin-left: 5px; font-size: 13px; }
+:is(#view-seq, .lab-shared) .sc-extra-text { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 :is(#view-seq, .lab-shared) .spend-infl-note { margin: 6px 0 0; font-size: 11.5px; }
 
 /* Income (money in, teal) and spending (money out, blue): the same badge on

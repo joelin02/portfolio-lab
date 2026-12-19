@@ -14,6 +14,9 @@
 //   monthly amounts, inflation-adjusted ones raised with that period's
 //   actual inflation, fixed ones at face value.
 //
+// A spending change that rises faster or slower than inflation (extraGrowth)
+// rises or falls from year to year in both views.
+//
 // The same drawing makes "Additional income by year" (kind 'income'): one
 // segment per income, with total spending as the dashed line.
 (function () {
@@ -69,6 +72,7 @@
     // Each series: { key, label, color, values[year-1] (signed, today's $) }.
     function buildSeries(config, infl, actual, band) {
       const years = config.years;
+      const ahead = (c, k) => window.OptimizerCore.yearGrowth(c.extraGrowth, k);
       // Year k (0-based) of an annual amount in effect for months [from, to).
       const yearly = actual
         ? (annual, adjusted, from, to, k) => {
@@ -89,12 +93,12 @@
           : span((k) => yearly(config.annualSpending, true, 0, Infinity, k));
       const series = [{ key: 'base', label: gk ? (actual ? 'Spending (guardrails)' : 'Spending (guardrails), median period') : 'Regular spending', color: PALETTE[0], values: baseValues }];
       config.spendingChanges.forEach((c, i) => {
-        const values = span((k) => yearly(c.annual, c.inflationAdjusted, c.startMonth, c.endMonth, k));
+        const values = span((k) => yearly(c.annual * ahead(c, k), c.inflationAdjusted, c.startMonth, c.endMonth, k));
         series.push({ key: `c${i}`, label: c.note || `Change ${i + 1}`, color: color(c.slot), values, change: c });
       });
       const income = config.incomes.map((c, i) => ({
         key: `i${i}`, label: c.note || (config.incomes.length > 1 ? `Income ${i + 1}` : 'Additional income'), color: color(c.slot), change: c,
-        values: span((k) => yearly(c.annual, c.inflationAdjusted, c.startMonth, c.endMonth, k)),
+        values: span((k) => yearly(c.annual * ahead(c, k), c.inflationAdjusted, c.startMonth, c.endMonth, k)),
       }));
       return { spend: series, income };
     }
@@ -157,7 +161,7 @@
       const changeText = (c) => {
         const amt = `${!isSpend ? '' : c.annual > 0 ? '+' : '−'}${fmt(Math.abs(c.annual))}/yr`;
         const end = c.years ? (c.years === 1 ? `yr ${c.startYear}` : `yrs ${c.startYear}–${c.startYear + c.years - 1}`) : `yr ${c.startYear}+`;
-        return `${amt}, ${end}${c.inflationAdjusted ? '' : ', fixed'}`;
+        return `${amt}, ${end}${!c.inflationAdjusted ? ', fixed' : c.extraGrowth ? `, inflation ${c.extraGrowth > 0 ? '+' : '−'} ${+Math.abs(c.extraGrowth * 100).toFixed(2)}%` : ''}`;
       };
       legendEl.innerHTML = series.map((s) => `
         <span class="sc-leg sc-leg-go" data-slot="${slotOf(s)}" title="Go to this setting"><span class="sc-leg-sw" style="background:${s.color}"></span><span class="sc-leg-name">${escapeHtml(s.label)}</span><span class="sc-leg-amt">${s.change ? changeText(s.change) : `${fmt(config.annualSpending)}/yr${config.strategy && config.strategy.kind === 'gk' ? ' to start' : ''}`}</span></span>`).join('')

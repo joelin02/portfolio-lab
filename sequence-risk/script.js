@@ -36,7 +36,8 @@
   // Additional incomes and planned spending changes, the one record of them
   // (readConfig reads both): { more (changes only), amount (dollars/yr),
   // startYear (1 = first year), years (0 = through the end), adjusted,
-  // note, slot }. slot is the item's color in its chart (1-7, 0 = "other"),
+  // extra (changes only: % a year above or below inflation, while
+  // adjusted), note, slot }. slot is the item's color in its chart (1-7, 0 = "other"),
   // kept for its whole life so removing one never repaints the rest.
   const newIncome = (slot = 2) => ({ more: true, amount: 0, startYear: 1, years: 0, adjusted: true, note: '', slot });
   const incomes = [newIncome()];
@@ -512,6 +513,7 @@
           startMonth: (startYear - 1) * 12,
           endMonth: years > 0 ? (startYear - 1 + years) * 12 : Infinity,
           inflationAdjusted: c.adjusted,
+          extraGrowth: c.adjusted ? (c.extra || 0) / 100 : 0, // a year, on top of inflation
           note: (c.note || '').trim(),
           slot: c.slot,
         };
@@ -1186,6 +1188,25 @@
     document.getElementById(b.dataset.goto).scrollIntoView({ behavior: 'smooth', block: 'center' });
   }));
 
+  // "% above or below inflation" of a spending change.
+  const EXTRA_LIMIT = 20;
+  const signedPct = (v) => (v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}` : '0');
+  function parseExtra(text) {
+    const t = text.replace(/[−–]/g, '-').replace(/[%\s]/g, '');
+    if (t === '') return 0;
+    const v = Number(t);
+    return Number.isFinite(v) ? Math.min(EXTRA_LIMIT, Math.max(-EXTRA_LIMIT, Math.round(v * 100) / 100)) : null;
+  }
+  // What the extra growth does to the amount, in today's dollars.
+  function extraText(c, total) {
+    if (!c.extra) return 'Rises exactly with inflation';
+    const rises = `Rises ${Math.abs(c.extra)}% a year ${c.extra > 0 ? 'faster' : 'slower'} than inflation`;
+    const last = c.years ? Math.min(total, c.startYear + c.years - 1) : total;
+    if (!(c.amount > 0) || c.startYear > total) return rises;
+    const at = (year) => `${formatDollars(c.amount * window.OptimizerCore.yearGrowth(c.extra / 100, year - 1))} in year ${year}`;
+    return `${rises}. In today's dollars: ${at(c.startYear)}${last > c.startYear ? `, ${at(last)}` : ''}`;
+  }
+
   function flowCard(c, list, kind) {
     const isIncome = kind === 'income';
     const what = isIncome ? 'income' : 'change';
@@ -1213,6 +1234,10 @@
       <label class="sc-field sc-years-field"><span>Lasts <strong class="sc-years-value"></strong></span>
         <input type="range" class="sc-range-input sc-years" min="1" step="1"></label>
       <label class="sc-check" title="On: the amount is in today’s dollars and rises with inflation. Off: the same fixed dollar amount every year."><input type="checkbox" class="sc-adj"><span>Raise with inflation</span></label>
+      ${isIncome ? '' : `<div class="sc-field sc-extra-field">
+        <span class="sc-extra-line"><span>Inflation plus or minus</span> <span><input type="text" class="amount-input sc-extra" inputmode="text" autocomplete="off" spellcheck="false" aria-label="Percent a year above or below inflation" title="Type a percent (e.g. 2 or -1.5) and press Enter"><span class="amount-unit">%/yr</span></span></span>
+        <input type="range" class="sc-range-input sc-extra-slider" min="-5" max="10" step="0.25" aria-label="Percent a year above or below inflation">
+        <span class="sc-extra-text"></span></div>`}
       <div class="sc-when"></div>`;
     const el = (cls) => row.querySelector(`.${cls}`);
     const note = el('sc-note');
@@ -1223,6 +1248,8 @@
     const years = el('sc-years');
     const forever = el('sc-forever');
     const adj = el('sc-adj');
+    const extra = el('sc-extra'); // these two: spending changes only
+    const extraSlider = el('sc-extra-slider');
     el('sc-swatch').style.background = changeColor(c.slot);
     note.value = c.note || '';
     let lastYears = c.years || 10; // what unticking "Doesn't end" goes back to
@@ -1249,6 +1276,14 @@
         el('sc-years-value').textContent = `${c.years} year${c.years === 1 ? '' : 's'}`;
       }
       adj.checked = c.adjusted;
+      if (extra) {
+        el('sc-extra-field').hidden = !c.adjusted;
+        if (extra !== active) extra.value = signedPct(c.extra);
+        extraSlider.min = Math.min(-5, Math.floor(c.extra));
+        extraSlider.max = Math.max(10, Math.ceil(c.extra));
+        set(extraSlider, c.extra);
+        el('sc-extra-text').textContent = extraText(c, total);
+      }
       const past = c.startYear > total ? ': starts after the retirement ends, so it has no effect' : '';
       el('sc-when').textContent = c.amount > 0
         ? `${isIncome ? '' : c.more ? '+' : '−'}${formatDollars(c.amount)}/yr ${describeChangeYears(c)}${past}`
@@ -1273,11 +1308,21 @@
       c.years = forever.checked ? 0 : Math.min(lastYears, Math.max(1, total - c.startYear + 1));
     });
     on(adj, 'change', () => { c.adjusted = adj.checked; });
+    if (extra) {
+      on(extraSlider, 'input', () => { c.extra = Number(extraSlider.value); });
+      on(extra, 'input', () => {
+        const v = parseExtra(extra.value);
+        if (v !== null) c.extra = v; // half-typed ("-"): keep the last one
+      });
+      extra.addEventListener('focus', () => extra.select());
+      extra.addEventListener('blur', () => { extra.value = signedPct(c.extra); });
+      dragSlider(extraSlider);
+    }
     [amountSlider, start, years].forEach(dragSlider);
     amount.addEventListener('focus', () => { amount.value = amount.value.replace(/[$,]/g, ''); amount.select(); });
     amount.addEventListener('blur', () => { amount.value = c.amount ? formatDollars(c.amount) : ''; });
     // Enter would submit the form and rerun from scratch.
-    [note, amount].forEach((input) => input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } }));
+    [note, amount, extra].filter(Boolean).forEach((input) => input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } }));
     el('sc-remove').addEventListener('click', () => {
       list.splice(list.indexOf(c), 1);
       renderFlows();
@@ -1304,7 +1349,7 @@
   });
   document.getElementById('spend-change-add').addEventListener('click', () => {
     const total = Math.round(Number(yearsInput.value)) || 1;
-    addFlow(spendChanges, { more: true, amount: 0, startYear: 1, years: Math.min(10, total), adjusted: true, note: '', slot: freeSlot(spendChanges, [1, 2, 3, 4, 5, 6, 7]) }, changeList);
+    addFlow(spendChanges, { more: true, amount: 0, startYear: 1, years: Math.min(10, total), adjusted: true, extra: 0, note: '', slot: freeSlot(spendChanges, [1, 2, 3, 4, 5, 6, 7]) }, changeList);
   });
 
   // The spending chart shows today's dollars, or, while a period is pinned
@@ -1452,7 +1497,8 @@
       const p = (v) => `${+(v * 100).toFixed(1)}%`;
       text += ` Guyton-Klinger guardrails set the spending once a year: raised with inflation${st.freeze ? ' except after a year the portfolio lost money' : ''}, cut ${p(st.cut)} when the withdrawal rate is ${p(st.upper)} above the starting rate${st.noCutYears ? ` (no cuts in the last ${st.noCutYears} years)` : ''}, raised ${p(st.raise)} when it is ${p(st.lower)} below.`;
     }
-    const fixed = (c) => (c.inflationAdjusted ? '' : ' (fixed, not raised with inflation)');
+    const fixed = (c) => (!c.inflationAdjusted ? ' (fixed, not raised with inflation)'
+      : c.extraGrowth ? ` (rising ${+Math.abs(c.extraGrowth * 100).toFixed(2)}% a year ${c.extraGrowth > 0 ? 'faster' : 'slower'} than inflation)` : '');
     if (config.incomes.length) {
       const one = (c) => `${c.note ? `${escapeHtml(c.note)}: ` : ''}${formatDollars(c.annual)}/year ${describeChangeYears(c)}${fixed(c)}`;
       text += ` Additional income: ${config.incomes.map(one).join('; ')}. Only spending above it comes out of the portfolio, and any surplus is added to it.`;
@@ -1936,6 +1982,7 @@
         startYear: Math.max(1, Math.round(Number(c.startYear)) || 1),
         years: Math.max(0, Math.round(Number(c.years)) || 0),
         adjusted: c.adjusted !== false,
+        extra: Math.min(EXTRA_LIMIT, Math.max(-EXTRA_LIMIT, Number(c.extra) || 0)),
         note: String(c.note || '').slice(0, 40),
         slot: Number.isInteger(c.slot) ? c.slot : 0,
       }));

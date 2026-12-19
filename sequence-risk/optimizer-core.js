@@ -7,9 +7,11 @@
 // Cash flows (d.flows) are everything on top of the base spending: extra
 // income (Social Security, a pension) and planned spending changes (spend
 // $20k more in years 1-10, $10k less from year 20). Each is
-// { rate, startMonth, endMonth, adjusted }: rate is annual, positive for
+// { rate, startMonth, endMonth, adjusted, growth }: rate is annual, positive for
 // money coming in and negative for extra spending, in effect for months
-// startMonth <= m < endMonth, raised with inflation when adjusted. None of
+// startMonth <= m < endMonth, raised with inflation when adjusted. growth
+// (or null) holds a factor per year of retirement on top of that, for costs
+// that rise faster or slower than inflation (see yearGrowth). None of
 // them depends on S, which keeps the pro-rata closed form below exact.
 //
 // Two spending rules:
@@ -90,21 +92,30 @@
     let sum = 0;
     for (let k = 0; k < flows.length; k++) {
       const f = flows[k];
-      if (m >= f.startMonth && m < f.endMonth) sum += f.rate * (f.adjusted ? infl : 1);
+      if (m >= f.startMonth && m < f.endMonth) sum += f.rate * (f.adjusted ? infl : 1) * (f.growth ? f.growth[(m / 12) | 0] : 1);
     }
     return sum / 12;
   }
+
+  // How much a cost rising `extra` a year (a fraction, e.g. 0.02) faster
+  // than inflation has gained on prices in general by year k of retirement
+  // (0 = first). It steps up once a year and counts from the start of
+  // retirement, not from the year the cost begins: the amount is entered at
+  // today's prices.
+  const yearGrowth = (extra, k) => (extra ? Math.pow(1 + extra, k) : 1);
 
   // The cash flows of a page config, in units of `unit` (1 for dollars,
   // the starting portfolio for rates). Income is positive, spending
   // changes negative.
   function cashFlows(config, unit) {
     const out = [];
+    const MAX_YEARS = 300; // longer than any data set's cycles
+    const growth = (c) => (c.extraGrowth ? Float64Array.from({ length: MAX_YEARS }, (_, k) => yearGrowth(c.extraGrowth, k)) : null);
     for (const c of config.incomes || []) {
-      out.push({ rate: c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted });
+      out.push({ rate: c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted, growth: growth(c) });
     }
     for (const c of config.spendingChanges || []) {
-      out.push({ rate: -c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted });
+      out.push({ rate: -c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted, growth: growth(c) });
     }
     return out;
   }
@@ -553,5 +564,5 @@
     return { cagr, mdd, mar: mdd < 0 ? cagr / -mdd : Infinity, sharpe, sortino };
   }
 
-  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, flowAt, cashFlows, guardrails, guardrailStep, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
+  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, flowAt, yearGrowth, cashFlows, guardrails, guardrailStep, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
 })(globalThis);
