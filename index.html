@@ -315,6 +315,27 @@
                   <label class="live-range"><span>Income starts after <strong id="live-income-start-value"></strong></span><input type="range" id="live-income-start" min="0" max="30" step="1"></label>
                   <label class="live-check"><input type="checkbox" id="live-income-adjusted"><span>Raise the income with inflation</span></label>
                 </div>
+                <div class="strategy-box">
+                  <label class="live-select"><span>Spending strategy</span>
+                    <select id="strategy-kind">
+                      <option value="fixed">Fixed (raised with inflation)</option>
+                      <option value="gk">Guardrails (Guyton-Klinger)</option>
+                    </select>
+                  </label>
+                  <div class="gk-params" id="gk-params" hidden>
+                    <p class="spend-slider-hint">Each year your spending is raised with inflation (not after a year the portfolio lost money), then checked against your starting withdrawal rate:</p>
+                    <div class="gk-grid">
+                      <label>Cut when the rate is <span class="gk-in"><input type="number" id="gk-upper" min="1" max="200" step="1">%</span> above the start</label>
+                      <label>Cut spending by <span class="gk-in"><input type="number" id="gk-cut" min="1" max="90" step="1">%</span></label>
+                      <label>Raise when the rate is <span class="gk-in"><input type="number" id="gk-lower" min="1" max="99" step="1">%</span> below the start</label>
+                      <label>Raise spending by <span class="gk-in"><input type="number" id="gk-raise" min="1" max="200" step="1">%</span></label>
+                      <label>No cuts in the last <span class="gk-in"><input type="number" id="gk-nocut" min="0" max="100" step="1">years</span></label>
+                      <label>Spending floor <span class="gk-in"><input type="number" id="gk-floor" min="0" max="100" step="1" placeholder="none">% of the start</span> <span class="gk-floor-dollars" id="gk-floor-dollars"></span></label>
+                    </div>
+                    <label class="live-check gk-check"><input type="checkbox" id="gk-freeze"><span>No inflation raise after a year the portfolio lost money</span></label>
+                    <p class="spend-slider-hint">The floor is a share of your starting spending, in today's dollars: a period whose spending is cut below it counts as a failure. Leave it blank to count only running out of money. <button type="button" class="gk-reset" id="gk-reset">Use the standard values</button></p>
+                  </div>
+                </div>
                 <div class="spend-changes">
                   <div class="spend-changes-head">
                     <span>Spending changes</span>

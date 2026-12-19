@@ -109,11 +109,104 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------
+  // Guyton-Klinger guardrails (Guyton & Klinger 2006). Base spending is set
+  // once a year, at the start of each retirement year, and taken in 12
+  // equal monthly amounts. Each new year:
+  //   1. Inflation rule: raise last year's amount by last year's inflation,
+  //      unless the portfolio lost money last year (then keep it, with no
+  //      catch-up later).
+  //   2. Current withdrawal rate = that amount / the balance now.
+  //   3. Capital preservation: above the starting rate x (1 + upper), cut
+  //      by `cut`, except in the last `noCutYears` years.
+  //   4. Prosperity: below the starting rate x (1 - lower), raise by `raise`.
+  // Income and spending changes stack on top and are not part of the rate.
+  // A period fails if the money runs out or, with a floor, if base
+  // spending in start-of-retirement dollars ever falls below that share of
+  // the starting spending (so the floor scales with the rate tried).
+  //
+  // `g` is { upper, lower, cut, raise, freeze, noCutMonths, floor } with
+  // floor a fraction of the starting spending (0 = none), or null for
+  // fixed spending. `unit` is unused, kept for symmetry with cashFlows.
+  function guardrails(config, unit) {
+    const s = config.strategy;
+    if (!s || s.kind !== 'gk') return null;
+    return {
+      upper: s.upper,
+      lower: s.lower,
+      cut: s.cut,
+      raise: s.raise,
+      freeze: s.freeze,
+      noCutMonths: s.noCutYears * 12,
+      floor: s.floor > 0 ? s.floor : 0,
+    };
+  }
+
+  // The next year's base spending (annual, nominal). A: this year's;
+  // balance: the portfolio now, before the year's first withdrawal;
+  // growth / inflYear: the portfolio's (time-weighted) and prices' growth
+  // factors over the year just ended; wr0: the starting withdrawal rate.
+  function guardrailStep(g, A, balance, growth, inflYear, monthsLeft, wr0) {
+    let next = g.freeze && growth < 1 ? A : A * inflYear;
+    const wr = next / balance;
+    if (wr > wr0 * (1 + g.upper)) {
+      if (monthsLeft > g.noCutMonths) next *= 1 - g.cut;
+    } else if (wr < wr0 * (1 - g.lower)) {
+      next *= 1 + g.raise;
+    }
+    return next;
+  }
+
+  // Guardrails, one cycle at starting rate S (units of P): ending balance
+  // in start-of-retirement dollars, or -1 if it ran out or broke the floor.
+  function guardrailEnd(d, start, S, ws, wb, wi) {
+    const { fs, fb, fi, fI, months, rule, flows, gk } = d;
+    const every = rule === 'prorata' ? d.rebalanceEvery : 0;
+    const b = scratch;
+    b[0] = ws;
+    b[1] = wb;
+    b[2] = wi;
+    let infl = 1;
+    let A = S;
+    let growth = 1;
+    let inflYear = 1;
+    let total = 1;
+    for (let m = 0; m < months; m++) {
+      if (m > 0) {
+        const t = start + m - 1;
+        const before = b[0] + b[1] + b[2];
+        b[0] *= fs[t];
+        b[1] *= fb[t];
+        b[2] *= fi[t];
+        infl *= fI[t];
+        inflYear *= fI[t];
+        growth *= (b[0] + b[1] + b[2]) / before;
+        if (m % 12 === 0) {
+          A = guardrailStep(gk, A, b[0] + b[1] + b[2], growth, inflYear, months - m, S);
+          if (gk.floor && A / infl < gk.floor * S * (1 - 1e-12)) return -1;
+          growth = 1;
+          inflYear = 1;
+        }
+      }
+      withdraw(b, A / 12 - (flows.length ? flowAt(flows, m, infl) : 0), rule);
+      total = b[0] + b[1] + b[2];
+      if (total <= 0) return -1;
+      if (every && (m + 1) % every === 0) {
+        b[0] = total * ws;
+        b[1] = total * wb;
+        b[2] = total * wi;
+      }
+    }
+    return total / infl;
+  }
+
   // d holds the shared timeline: f* are per-month growth factors (1 +
-  // return), plus months, rule, rebalanceEvery and flows. Returns true if the
-  // cycle starting at `start` never hits $0 at spending rate S.
+  // return), plus months, rule, rebalanceEvery, flows and gk (guardrails or
+  // null). Returns true if the cycle starting at `start` never hits $0 (or,
+  // under guardrails, a spending floor) at spending rate S.
   const scratch = new Float64Array(3);
   function survives(d, start, S, ws, wb, wi) {
+    if (d.gk) return guardrailEnd(d, start, S, ws, wb, wi) >= 0;
     const { fs, fb, fi, fI, months, rule, flows } = d;
     const every = rule === 'prorata' ? d.rebalanceEvery : 0;
     const b = scratch;
@@ -194,6 +287,7 @@
   // Bonds-first rules: ending balance in start-of-retirement dollars (units
   // of P) at rate S, or -1 if the cycle ran out on the way.
   function orderEnd(d, start, S, ws, wb, wi) {
+    if (d.gk) return guardrailEnd(d, start, S, ws, wb, wi);
     const { fs, fb, fi, fI, months, rule, flows } = d;
     const b = scratch;
     b[0] = ws;
@@ -243,7 +337,7 @@
   // Break-even initial withdrawal rate (annual spending / starting
   // portfolio) for the cycle starting at `start`.
   function cycleBreakEvenRate(d, start, ws, wb, wi) {
-    if (d.rule === 'prorata') return proRataBreakEven(d, start, ws, wb, wi);
+    if (d.rule === 'prorata' && !d.gk) return proRataBreakEven(d, start, ws, wb, wi);
     return bisectCycle(d, start, ws, wb, wi, 0.04, d.tol || TOL);
   }
 
@@ -365,7 +459,7 @@
       const wb = b / 100;
       const wi = i / 100;
       let ok = 0;
-      if (d.rule === 'prorata') {
+      if (d.rule === 'prorata' && !d.gk) {
         let min = Infinity;
         let minIdx = 0;
         for (let c = 0; c < numCycles; c++) {
@@ -459,5 +553,5 @@
     return { cagr, mdd, mar: mdd < 0 ? cagr / -mdd : Infinity, sharpe, sortino };
   }
 
-  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, flowAt, cashFlows, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
+  root.OptimizerCore = { RULES, seriesStats, END_STATS, proRataEnd, orderEnd, withdraw, flowAt, cashFlows, guardrails, guardrailStep, survives, cycleBreakEvenRate, allocationGrid, scoreAllocations };
 })(globalThis);

@@ -75,6 +75,7 @@
       rebalanceEvery: config.rebalanceEveryMonths,
       rule: config.withdrawalRule,
       flows: Core.cashFlows(config, config.initialPortfolio),
+      gk: Core.guardrails(config, config.initialPortfolio),
       userRate: config.annualSpending / config.initialPortfolio,
     };
 
@@ -366,7 +367,7 @@
     const yi = yoursIdx();
     const bestSuccess = successPct(best);
     const lines = [
-      `<div class="headline">Best allocation: ${allocText(grid[best])}, with a safe withdrawal rate of ${pct(bestSwr)}, or ${App.formatDollars(bestSwr * config.initialPortfolio)} a year on ${App.formatDollars(config.initialPortfolio)}, raised with inflation. Its worst period was ${periodText(res.worst[best])}.</div>`,
+      `<div class="headline">Best allocation: ${allocText(grid[best])}, with a safe withdrawal rate of ${pct(bestSwr)}, or ${App.formatDollars(bestSwr * config.initialPortfolio)} a year on ${App.formatDollars(config.initialPortfolio)}, ${config.strategy.kind === 'gk' ? 'as the starting spending, then moved by the guardrails' : 'raised with inflation'}. Its worst period was ${periodText(res.worst[best])}.</div>`,
       `<div>Your planned ${App.formatDollars(config.annualSpending)} a year is a ${pct(userRate)} withdrawal rate. At that rate the best allocation survived
         <span class="success-rate ${bestSuccess >= 99.95 ? 'good' : bestSuccess < 80 ? 'bad' : ''}">${bestSuccess.toFixed(1)}%</span> of ${res.numCycles.toLocaleString()} historical periods.</div>`,
     ];
@@ -385,7 +386,7 @@
     const nearTop = res.ranked.filter((i) => res.swr[i] >= bestSwr - 0.001);
     const richest = nearTop.reduce((a, b2) => (endVal(b2, 'median', 'swr') > endVal(a, 'median', 'swr') ? b2 : a), best);
     lines.push(`<div>At its own safe rate, the best allocation's median period ended with ${money(endVal(best, 'median', 'swr'))} in today's dollars (10th percentile ${money(endVal(best, 'p10', 'swr'))}, highest ${money(endVal(best, 'max', 'swr'))}).${richest !== best ? ` Among the allocations within 0.10 points of the best rate, ${allocShort(grid[richest])} left the most behind: a median of ${money(endVal(richest, 'median', 'swr'))} at a ${pct(res.swr[richest])} rate.` : ''}</div>`);
-    lines.push(`<div>${App.describeSpendingSetup(config).replace(/was taken/g, 'is taken')}${config.income || config.spendingChanges.length ? ' The safe withdrawal rate is the base spending as a share of the starting portfolio; income and spending changes come on top of it.' : ''}</div>`);
+    lines.push(`<div>${App.describeSpendingSetup(config).replace(/was taken/g, 'is taken')}${config.income || config.spendingChanges.length ? ' The safe withdrawal rate is the base spending as a share of the starting portfolio; income and spending changes come on top of it.' : ''}${config.strategy.kind === 'gk' ? ` Under guardrails, the safe withdrawal rate is the highest starting rate at which no period ran out of money${config.strategy.floor > 0 ? ' or cut spending below your floor. The cuts depend on how far the portfolio falls, not on how much you spend, so a floor can be broken at any starting rate: a mix showing 0% breaks it in some period whatever you spend (a lower floor or smaller cuts help)' : ''}.` : ''}</div>`);
     lines.push(`<div class="muted">${near.toLocaleString()} allocation${near === 1 ? '' : 's'} come${near === 1 ? 's' : ''} within 0.10 points of the best. ${near > 20 ? 'The top is a broad plateau rather than a single point, so treat the exact winner loosely. Anything in the brightest zone did about as well in history.' : 'The top is fairly sharp.'} History is one sample: the best mix for these past periods is not guaranteed to be the best for yours.</div>`);
     statsEl.innerHTML = lines.join('');
   }

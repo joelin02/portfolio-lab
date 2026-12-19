@@ -2144,3 +2144,34 @@
   cursor: pointer;
 }
 :is(#view-seq, .lab-shared) .settings-reset:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+
+/* Spending strategy (fixed / Guyton-Klinger guardrails) */
+:is(#view-seq, .lab-shared) .strategy-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+:is(#view-seq, .lab-shared) .strategy-box .live-select { display: flex; flex-direction: column; gap: 4px; }
+:is(#view-seq, .lab-shared) .strategy-box .live-select select { width: 100%; }
+:is(#view-seq, .lab-shared) .gk-params { margin-top: 8px; }
+:is(#view-seq, .lab-shared) .gk-grid { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 8px 0; }
+:is(#view-seq, .lab-shared) .gk-grid label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; cursor: pointer; }
+:is(#view-seq, .lab-shared) .gk-in { display: inline-flex; align-items: center; gap: 3px; color: var(--text-primary); }
+:is(#view-seq, .lab-shared) .gk-in input {
+  width: 6ch;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface, #17191f);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+:is(#view-seq, .lab-shared) .gk-in input.amount-input { width: 10ch; }
+:is(#view-seq, .lab-shared) .gk-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+:is(#view-seq, .lab-shared) .gk-check input { accent-color: var(--series-stock); }
+:is(#view-seq, .lab-shared) .gk-reset { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+:is(#view-seq, .lab-shared) .spend-chart .sc-range line { stroke: var(--text-primary); stroke-width: 1.5; opacity: 0.85; }
+:is(#view-seq, .lab-shared) .sc-leg-range { display: inline-block; width: 8px; height: 12px; border: 1.5px solid var(--text-primary); border-left: 0; border-right: 0; position: relative; }
+:is(#view-seq, .lab-shared) .sc-leg-range::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; border-left: 1.5px solid var(--text-primary); }

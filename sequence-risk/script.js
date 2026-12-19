@@ -42,6 +42,12 @@
   // in the spending chart (1-7, 0 = "other"), kept for its whole life so
   // removing one never repaints the rest.
   const spendChanges = [];
+  // Spending strategy, the one record of it (readConfig reads it): fixed
+  // (inflation-adjusted every month) or Guyton-Klinger guardrails with
+  // their settings as fractions, noCutYears in years and floor as a share
+  // of the starting spending in today's dollars (0 = none). Defaults are the original paper's.
+  const GK_DEFAULTS = { upper: 0.2, lower: 0.2, cut: 0.1, raise: 0.1, freeze: true, noCutYears: 15, floor: 0 };
+  const strategy = { kind: 'fixed', ...GK_DEFAULTS };
   const runButton = document.getElementById('run-backtest');
   const runStatusEl = document.getElementById('run-status');
   const resultsSection = document.getElementById('results-section');
@@ -511,6 +517,7 @@
           inflationAdjusted: incomeAdjustedInput.checked,
         }
         : null,
+      strategy: { ...strategy },
       spendingChanges: spendChanges
         .filter((c) => c.amount > 0)
         .map((c) => {
@@ -558,6 +565,17 @@
 
     let spending = config.annualSpending / 12;
     let infl = 1;
+    // Guardrails: base spending set once a year (see OptimizerCore), its
+    // year-start value in start-of-retirement dollars kept per year.
+    const gk = Core.guardrails(config, 1);
+    const wr0 = config.annualSpending / config.initialPortfolio;
+    let gkAnnual = config.annualSpending;
+    let gkGrowth = 1;
+    let gkInflYear = 1;
+    const spendReal = new Float64Array(Math.ceil(cycleMonths / 12));
+    spendReal[0] = config.annualSpending;
+    let gkCuts = 0;
+    let gkRaises = 0;
     const b = [
       (config.initialPortfolio * config.allocStock) / 100,
       (config.initialPortfolio * config.allocBond) / 100,
@@ -566,6 +584,7 @@
 
     let failed = false;
     let failedAtMonth = null;
+    let failedFloor = false; // guardrails with a floor: spending fell below it
 
     // Risk stats of the investment mix itself: time-weighted monthly
     // returns after inflation, so withdrawals don't count as losses. Once
@@ -589,12 +608,37 @@
         idx *= 1 + real;
         if (idx > idxPeak) idxPeak = idx;
         else if (1 - idx / idxPeak > mixMaxDD) mixMaxDD = 1 - idx / idxPeak;
+        const before = b[0] + b[1] + b[2];
         b[0] *= 1 + stockReturns[si];
         b[1] *= 1 + bondReturns[si];
         b[2] *= 1 + synthReturns[si];
         spending *= inflGrowth[si];
         infl *= inflGrowth[si];
+        if (gk) {
+          gkInflYear *= inflGrowth[si];
+          if (before > 0) gkGrowth *= (b[0] + b[1] + b[2]) / before;
+          if (m % 12 === 0) {
+            const prev = gkAnnual;
+            const total = b[0] + b[1] + b[2];
+            if (total > 0) gkAnnual = Core.guardrailStep(gk, gkAnnual, total, gkGrowth, gkInflYear, cycleMonths - m, wr0);
+            else gkAnnual *= gkInflYear; // already ran out: just keep pace
+            const kept = gk.freeze && gkGrowth < 1 ? prev : prev * gkInflYear;
+            if (gkAnnual < kept * 0.9999) gkCuts++;
+            else if (gkAnnual > kept * 1.0001) gkRaises++;
+            spendReal[m / 12] = gkAnnual / infl;
+            if (gk.floor && gkAnnual / infl < gk.floor * config.annualSpending * (1 - 1e-12) && !failed) {
+              failed = true;
+              failedAtMonth = m;
+              failedFloor = true;
+            }
+            gkGrowth = 1;
+            gkInflYear = 1;
+          }
+        } else if (m % 12 === 0) {
+          spendReal[m / 12] = config.annualSpending;
+        }
       }
+      if (gk) spending = gkAnnual / 12;
 
       const income = Core.flowAt(incomeFlows, m, infl);
       const change = -Core.flowAt(changeFlows, m, infl); // + spend more
@@ -627,6 +671,7 @@
           synthPrice: timeline.synthPrices[ti],
           inflPrice: timeline.inflPrices[ti],
           spending: spending + change,
+          base: spending,
           change,
           income,
           stockBalance: b[0],
@@ -652,7 +697,13 @@
         maxDD: mixMaxDD,
       };
     }
-    return { trajectory, endingBalance: trajectory[cycleMonths], failed, failedAtMonth, risk, balMaxDD };
+    let minSpend = Infinity;
+    let sumSpend = 0;
+    for (const v of spendReal) { if (v < minSpend) minSpend = v; sumSpend += v; }
+    return {
+      trajectory, endingBalance: trajectory[cycleMonths], failed, failedAtMonth, failedFloor, risk, balMaxDD,
+      spendReal, minSpend, avgSpend: sumSpend / spendReal.length, gkCuts, gkRaises,
+    };
   }
 
   // Rolls the cycle start forward one month at a time — exactly the
@@ -716,19 +767,20 @@
     const avg = endingBalances.reduce((a, b) => a + b, 0) / endingBalances.length;
 
     resultsStatsEl.innerHTML = `
-      <div class="headline">This backtest found ${numCycles} possible ${config.years}-year period${numCycles === 1 ? '' : 's'} in the available data, starting with a portfolio of ${formatDollars(config.initialPortfolio)} and spending ${formatDollars(config.annualSpending)}/year thereafter (adjusted for inflation).</div>
+      <div class="headline">This backtest found ${numCycles} possible ${config.years}-year period${numCycles === 1 ? '' : 's'} in the available data, starting with a portfolio of ${formatDollars(config.initialPortfolio)} and spending ${formatDollars(config.annualSpending)}/year ${config.strategy.kind === 'gk' ? 'to start, then adjusted once a year by the Guyton-Klinger guardrails' : 'thereafter (adjusted for inflation)'}.</div>
       <div>${describeSpendingSetup(config)}</div>
       <div>The lowest and highest portfolio balance at the end of your retirement was ${formatDollars(min)} to ${formatDollars(max)}, with an average at the end of ${formatDollars(avg)}.</div>
-      <div>Failure means the portfolio was depleted (hit $0 or below) at any point before the end of the ${config.years} years. ${numFailed} of ${numCycles} cycles failed, for a success rate of
+      <div>Failure means the portfolio was depleted (hit $0 or below)${config.strategy.kind === 'gk' && config.strategy.floor > 0 ? ` or the guardrails cut spending below your floor of ${+(config.strategy.floor * 100).toFixed(1)}% of the starting amount (${formatDollars(config.strategy.floor * config.annualSpending)}/year in today's dollars)` : ''} at any point before the end of the ${config.years} years. ${numFailed} of ${numCycles} cycles failed, for a success rate of
         <span class="success-rate ${successRate >= 80 ? 'good' : successRate < 50 ? 'bad' : ''}">${successRate.toFixed(1)}%</span>.
       </div>
     `;
 
     const failedCycles = cycles.filter((c) => c.failed);
     if (failedCycles.length) {
-      failureListTitleEl.textContent = `Failed cycles (${failedCycles.length}) — start date → date it went to $0 or below`;
+      const anyFloor = failedCycles.some((c) => c.failedFloor);
+      failureListTitleEl.textContent = `Failed cycles (${failedCycles.length}) — start date → date it went to $0 or below${anyFloor ? ' (▾ = spending fell below the floor)' : ''}`;
       failureListEl.innerHTML = failedCycles
-        .map((c) => `<div class="failure-list-item" data-start-idx="${c.startIdx}" title="Show month-by-month detail">${formatMonthKey(c.startKey)}<span class="arrow">→</span>${formatMonthKey(c.failedKey)}</div>`)
+        .map((c) => `<div class="failure-list-item" data-start-idx="${c.startIdx}" title="Show month-by-month detail">${formatMonthKey(c.startKey)}<span class="arrow">→</span>${formatMonthKey(c.failedKey)}${c.failedFloor ? ' ▾' : ''}</div>`)
         .join('');
       failureListSection.classList.remove('hidden');
     } else {
@@ -742,7 +794,7 @@
     lastRunConfig = config;
     lastRunTimelineRaw = run.rawTimeline;
     syncControls();
-    showChartStats(cycles, successRate, { min, max, avg });
+    showChartStats(cycles, successRate, { min, max, avg }, config);
     if (live) {
       if (pinnedCycle) {
         const collapsed = cycleDetailSection.classList.contains('collapsed');
@@ -848,7 +900,7 @@
 
   // The figures that sit on top of the chart. Each risk ratio is worked
   // out per period, then the median period's value is shown.
-  function showChartStats(cycles, rate, { min, max, avg }) {
+  function showChartStats(cycles, rate, { min, max, avg }, config) {
     const med = (vals) => {
       const v = vals.filter((x) => x !== null && Number.isFinite(x)).sort(d3.ascending);
       return v.length ? d3.quantileSorted(v, 0.5) : null;
@@ -862,6 +914,23 @@
     const cls = rate >= 80 ? 'good' : rate < 50 ? 'bad' : '';
     const tile = (label, value, tip, extra = '') =>
       `<div class="cs-tile ${extra}" title="${tip}"><span class="cs-label">${label}</span><span class="cs-value">${value}</span></div>`;
+    // Guardrails: what the spending itself did, in today's dollars.
+    let spendGroup = '';
+    if (config && config.strategy.kind === 'gk') {
+      const mins = cycles.map((c) => c.minSpend).sort(d3.ascending);
+      const avgs = cycles.map((c) => c.avgSpend).sort(d3.ascending);
+      const cutShare = cycles.filter((c) => c.gkCuts > 0).length / cycles.length;
+      spendGroup = `
+      <div class="cs-group">
+        <span class="cs-group-title" title="Base spending each year (before income and spending changes), in today's dollars">Spending · today's $</span>
+        <div class="cs-tiles">
+        ${tile('Lowest', formatDollarsCompact(mins[0]), 'The lowest yearly spending the guardrails led to, in any period.')}
+        ${tile('Median low', formatDollarsCompact(d3.quantileSorted(mins, 0.5)), 'Each period\'s lowest year of spending; half the periods went lower than this.')}
+        ${tile('Median avg', formatDollarsCompact(d3.quantileSorted(avgs, 0.5)), 'Each period\'s average yearly spending; the median period.')}
+        ${tile('Had a cut', `${(cutShare * 100).toFixed(0)}%`, 'Share of periods in which the guardrails cut spending at least once.')}
+        </div>
+      </div>`;
+    }
     chartStatsEl.innerHTML = `
       <div class="cs-group">
         ${tile('Success rate', `<strong class="${cls}">${rate.toFixed(1)}%</strong>`, 'Share of starting months whose money lasted the whole retirement.', 'cs-big')}
@@ -890,7 +959,7 @@
         ${tile('Sortino', ratio(pick('sortino')), 'Like Sharpe, but only months that lost money count as risk.')}
         ${tile('MAR', ratio(pick('mar')), 'Yearly real return ÷ the mix\'s deepest fall from a peak.')}
         </div>
-      </div>`;
+      </div>${spendGroup}`;
   }
 
   // Puts every control in step with the form. The control being dragged is
@@ -940,6 +1009,8 @@
     liveIncomeAdjusted.disabled = !income;
     renderSpendingChart(config);
     saveSettings();
+    const floorDollars = document.getElementById('gk-floor-dollars');
+    if (floorDollars) floorDollars.textContent = config.strategy.floor > 0 ? `= ${formatDollars(config.strategy.floor * config.annualSpending)}/yr today` : '';
     // Spending-change notes ("starts after the retirement ends") follow the years.
     document.querySelectorAll('#spend-change-list .spend-change').forEach((r) => r.refreshWhen());
   }
@@ -1168,13 +1239,89 @@
         to: formatMonthKey(pinnedRows[pinnedRows.length - 1].key),
         infl: pinnedRows.map((r) => r.inflPrice / i0), // index at month m, 1 at the start
         yearLabels: pinnedRows.filter((_, m) => m % 12 === 0).map((r) => String(r.key).slice(0, 4)),
+        // Base spending as it actually ran (guardrails move it), per year.
+        base: Array.from({ length: Math.ceil(pinnedRows.length / 12) }, (_, k) => pinnedRows.slice(k * 12, k * 12 + 12).reduce((a, r) => a + r.base, 0)),
       };
     }
-    window.SpendingChart.render(config, averageInflation(), actual);
+    // Guardrails: the base spending differs by period, so show the median
+    // period's path with the 10th-90th percentile range across periods.
+    let band = null;
+    if (config.strategy.kind === 'gk' && lastRunCycles && lastRunCycles.length && lastRunCycles[0].spendReal.length === Math.ceil(config.years) && !resultsSection.classList.contains('hidden')) {
+      const n = lastRunCycles[0].spendReal.length;
+      band = { median: [], p10: [], p90: [] };
+      for (let k = 0; k < n; k++) {
+        const v = lastRunCycles.map((c) => c.spendReal[k]).sort(d3.ascending);
+        band.median.push(d3.quantileSorted(v, 0.5));
+        band.p10.push(d3.quantileSorted(v, 0.1));
+        band.p90.push(d3.quantileSorted(v, 0.9));
+      }
+    }
+    window.SpendingChart.render(config, averageInflation(), actual, band);
   }
   document.getElementById('spend-chart-section')?.addEventListener('click', (e) => {
     if (e.target.closest('[data-action="show-real"]')) unpinCycle();
   });
+
+  // ---------------------------------------------------------------------
+  // Spending strategy: fixed, or Guyton-Klinger guardrails and their
+  // settings (percent boxes hold whole percents; the record keeps fractions).
+  // ---------------------------------------------------------------------
+  const strategyKind = document.getElementById('strategy-kind');
+  const gkParams = document.getElementById('gk-params');
+  const gkPct = { upper: 'gk-upper', cut: 'gk-cut', lower: 'gk-lower', raise: 'gk-raise', floor: 'gk-floor' };
+  const gkFloorDollars = document.getElementById('gk-floor-dollars');
+  const gkNoCut = document.getElementById('gk-nocut');
+  const gkFloor = document.getElementById('gk-floor');
+  const gkFreeze = document.getElementById('gk-freeze');
+
+  function syncStrategyControls() {
+    strategyKind.value = strategy.kind;
+    gkParams.hidden = strategy.kind !== 'gk';
+    const active = document.activeElement;
+    for (const [k, id] of Object.entries(gkPct)) {
+      const el = document.getElementById(id);
+      if (el !== active) el.value = +(strategy[k] * 100).toFixed(2);
+    }
+    if (gkNoCut !== active) gkNoCut.value = strategy.noCutYears;
+    if (gkFloor !== active) gkFloor.value = strategy.floor > 0 ? +(strategy.floor * 100).toFixed(2) : '';
+    const spend = Number(spendingInput.value) || 0;
+    gkFloorDollars.textContent = strategy.floor > 0 ? `= ${formatDollars(strategy.floor * spend)}/yr today` : '';
+    gkFreeze.checked = strategy.freeze;
+  }
+
+  strategyKind.addEventListener('change', () => {
+    strategy.kind = strategyKind.value === 'gk' ? 'gk' : 'fixed';
+    syncStrategyControls();
+    refreshDerivedState();
+  });
+  const PCT_LIMITS = { upper: [0.01, 2], cut: [0.01, 0.9], lower: [0.01, 0.99], raise: [0.01, 2], floor: [0, 1] };
+  for (const [k, id] of Object.entries(gkPct)) {
+    document.getElementById(id).addEventListener('input', (e) => {
+      if (k === 'floor' && e.target.value.trim() === '') { // blank = no floor
+        strategy.floor = 0;
+        refreshDerivedState();
+        return;
+      }
+      const v = Number(e.target.value) / 100;
+      if (!(v > 0)) return; // keep the last good value while the box is mid-edit
+      strategy[k] = Math.min(PCT_LIMITS[k][1], Math.max(PCT_LIMITS[k][0], v));
+      refreshDerivedState();
+    });
+  }
+  gkNoCut.addEventListener('input', () => {
+    const v = Number(gkNoCut.value);
+    if (!(v >= 0) || gkNoCut.value === '') return;
+    strategy.noCutYears = Math.round(v);
+    refreshDerivedState();
+  });
+  gkFreeze.addEventListener('change', () => { strategy.freeze = gkFreeze.checked; refreshDerivedState(); });
+  [...Object.values(gkPct).map((id) => document.getElementById(id)), gkNoCut].forEach((el) => el.addEventListener('blur', () => syncStrategyControls()));
+  document.getElementById('gk-reset').addEventListener('click', () => {
+    Object.assign(strategy, GK_DEFAULTS);
+    syncStrategyControls();
+    refreshDerivedState();
+  });
+  syncStrategyControls();
 
   // Color of a spending change in the chart and its row (see spending-chart.js).
   function changeColor(slot) {
@@ -1210,6 +1357,11 @@
       'bonds-even': 'Spending was taken from bonds and inflation-adjusted bonds equally (either one covers the other once it runs out), then stocks, with no rebalancing.',
     }[config.withdrawalRule];
     let text = ruleText;
+    const st = config.strategy;
+    if (st && st.kind === 'gk') {
+      const p = (v) => `${+(v * 100).toFixed(1)}%`;
+      text += ` Guyton-Klinger guardrails set the spending once a year: raised with inflation${st.freeze ? ' except after a year the portfolio lost money' : ''}, cut ${p(st.cut)} when the withdrawal rate is ${p(st.upper)} above the starting rate${st.noCutYears ? ` (no cuts in the last ${st.noCutYears} years)` : ''}, raised ${p(st.raise)} when it is ${p(st.lower)} below.`;
+    }
     const inc = config.income;
     if (inc) {
       const when = inc.startMonth === 0 ? 'from the start' : `starting ${inc.startYears} year${inc.startYears === 1 ? '' : 's'} in`;
@@ -1627,6 +1779,7 @@
       rebalance: rebalanceFreqInput.value,
       income: { amount: incomeAmountInput.value, start: incomeStartInput.value, adjusted: incomeAdjustedInput.checked },
       changes: spendChanges.map((c) => ({ ...c })),
+      strategy: { ...strategy },
     };
   }
 
@@ -1658,6 +1811,19 @@
       slot: Number.isInteger(c.slot) ? c.slot : 0,
     }));
     renderChanges();
+    const st = o.strategy || {};
+    const num = (v, lo, hi, dflt) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, Number(v))) : dflt);
+    Object.assign(strategy, {
+      kind: st.kind === 'gk' ? 'gk' : 'fixed',
+      upper: num(st.upper, 0.01, 2, GK_DEFAULTS.upper),
+      lower: num(st.lower, 0.01, 0.99, GK_DEFAULTS.lower),
+      cut: num(st.cut, 0.01, 0.9, GK_DEFAULTS.cut),
+      raise: num(st.raise, 0.01, 2, GK_DEFAULTS.raise),
+      freeze: st.freeze !== undefined ? !!st.freeze : GK_DEFAULTS.freeze,
+      noCutYears: Math.round(num(st.noCutYears, 0, 100, GK_DEFAULTS.noCutYears)),
+      floor: num(st.floor, 0, 1, 0),
+    });
+    syncStrategyControls();
     applyRule();
   }
 

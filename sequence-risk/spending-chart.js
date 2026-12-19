@@ -37,7 +37,7 @@
   let last = null;
 
   // Each series: { key, label, color, values[year-1] (signed, today's $) }.
-  function buildSeries(config, infl, actual) {
+  function buildSeries(config, infl, actual, band) {
     const years = config.years;
     // Year k (0-based) of an annual amount in effect for months [from, to).
     const yearly = actual
@@ -53,7 +53,11 @@
         return adjusted || !infl ? annual : annual / Math.pow(1 + infl, k);
       };
     const span = (fn) => Array.from({ length: years }, (_, k) => fn(k));
-    const series = [{ key: 'base', label: 'Regular spending', color: PALETTE[0], values: span((k) => yearly(config.annualSpending, true, 0, Infinity, k)) }];
+    const gk = config.strategy && config.strategy.kind === 'gk';
+    const baseValues = gk && actual && actual.base ? span((k) => actual.base[k] || 0)
+      : gk && band ? span((k) => band.median[k])
+        : span((k) => yearly(config.annualSpending, true, 0, Infinity, k));
+    const series = [{ key: 'base', label: gk ? (actual ? 'Spending (guardrails)' : 'Spending (guardrails), median period') : 'Regular spending', color: PALETTE[0], values: baseValues }];
     config.spendingChanges.forEach((c, i) => {
       const values = span((k) => yearly(c.annual, c.inflationAdjusted, c.startMonth, c.endMonth, k));
       series.push({ key: `c${i}`, label: c.note || `Change ${i + 1}`, color: color(c.slot), values, change: c });
@@ -66,10 +70,11 @@
     return { series, income };
   }
 
-  function render(config, infl, actual = null) {
+  function render(config, infl, actual = null, band = null) {
     if (!config || !(config.years > 0)) return;
-    last = { config, infl, actual };
-    const { series, income } = buildSeries(config, infl, actual);
+    last = { config, infl, actual, band };
+    const { series, income } = buildSeries(config, infl, actual, band);
+    const showBand = !actual && band && config.strategy && config.strategy.kind === 'gk';
     root.classList.toggle('is-actual', !!actual);
     root.dataset.totals = ''; // filled below, read by tests
     const years = config.years;
@@ -94,7 +99,7 @@
       let up = 0;
       let down = 0;
       for (const s of series) { if (s.values[k] > 0) up += s.values[k]; else down += s.values[k]; }
-      yMax = Math.max(yMax, up, income ? income[k] : 0);
+      yMax = Math.max(yMax, up, income ? income[k] : 0, showBand ? band.p90[k] : 0);
       yMin = Math.min(yMin, down);
     }
     if (yMax === 0 && yMin === 0) yMax = 1;
@@ -107,8 +112,9 @@
       return `${amt}, ${end}${c.inflationAdjusted ? '' : ', fixed'}`;
     };
     legendEl.innerHTML = series.map((s) => `
-      <span class="sc-leg"><span class="sc-leg-sw" style="background:${s.color}"></span><span class="sc-leg-name">${escapeHtml(s.label)}</span><span class="sc-leg-amt">${s.change ? changeText(s.change) : `${fmt(config.annualSpending)}/yr`}</span></span>`).join('')
-      + `<span class="sc-leg"><span class="sc-leg-tick"></span><span class="sc-leg-name">Total spending</span></span>`
+      <span class="sc-leg"><span class="sc-leg-sw" style="background:${s.color}"></span><span class="sc-leg-name">${escapeHtml(s.label)}</span><span class="sc-leg-amt">${s.change ? changeText(s.change) : `${fmt(config.annualSpending)}/yr${config.strategy && config.strategy.kind === 'gk' ? ' to start' : ''}`}</span></span>`).join('')
+      + (showBand ? `<span class="sc-leg"><span class="sc-leg-range"></span><span class="sc-leg-name">Range across periods</span><span class="sc-leg-amt">10th–90th percentile</span></span>` : '')
+      + (series.some((x) => x.values.some((v) => v < 0)) ? `<span class="sc-leg"><span class="sc-leg-tick"></span><span class="sc-leg-name">Total spending</span></span>` : '')
       + (income ? `<span class="sc-leg"><span class="sc-leg-dash"></span><span class="sc-leg-name">Additional income</span></span>` : '');
     const anyFixed = config.spendingChanges.some((c) => !c.inflationAdjusted) || (config.income && !config.income.inflationAdjusted);
     if (actual) {
@@ -164,6 +170,17 @@
         .attr('x1', (d) => x(d.k + 1) - 2).attr('x2', (d) => x(d.k + 1) + x.bandwidth() + 2)
         .attr('y1', (d) => y(d.t)).attr('y2', (d) => y(d.t));
     }
+    if (showBand) {
+      const cx = (k) => x(k + 1) + x.bandwidth() / 2;
+      const cap = Math.min(6, x.bandwidth() / 3);
+      const g = svg.append('g').attr('class', 'sc-range');
+      d3.range(years).forEach((k) => {
+        if (!(band.p90[k] > band.p10[k] + 0.5)) return;
+        g.append('line').attr('x1', cx(k)).attr('x2', cx(k)).attr('y1', y(band.p10[k])).attr('y2', y(band.p90[k]));
+        g.append('line').attr('x1', cx(k) - cap).attr('x2', cx(k) + cap).attr('y1', y(band.p10[k])).attr('y2', y(band.p10[k]));
+        g.append('line').attr('x1', cx(k) - cap).attr('x2', cx(k) + cap).attr('y1', y(band.p90[k])).attr('y2', y(band.p90[k]));
+      });
+    }
     if (income) {
       const pts = [];
       const pad = (x.step() - x.bandwidth()) / 2;
@@ -181,6 +198,7 @@
         const rows = series.filter((s) => s.values[k] !== 0).map((s) => `<div class="sc-tip-row"><span class="sc-leg-sw" style="background:${s.color}"></span><span>${escapeHtml(s.label)}</span><b>${full(s.values[k])}</b></div>`).join('');
         const inc = income && income[k] ? income[k] : 0;
         tipEl.innerHTML = `<div class="sc-tip-title">Year ${k + 1}${actual && actual.yearLabels[k] ? ` · ${actual.yearLabels[k]}` : ''}${actual ? ' <span class="sc-tip-sub">actual dollars</span>' : ''}</div>${rows}
+          ${showBand ? `<div class="sc-tip-row"><span></span><span>Range across periods</span><b>${full(band.p10[k])} – ${full(band.p90[k])}</b></div>` : ''}
           <div class="sc-tip-row sc-tip-sum"><span></span><span>Total spending</span><b>${full(total[k])}</b></div>
           ${inc ? `<div class="sc-tip-row"><span></span><span>Additional income</span><b>−${full(inc)}</b></div><div class="sc-tip-row sc-tip-sum"><span></span><span>From the portfolio</span><b>${full(total[k] - inc)}</b></div>` : ''}`;
         tipEl.hidden = false;
@@ -202,7 +220,7 @@
   new ResizeObserver(() => {
     if (!last || root.clientWidth === rw) return;
     rw = root.clientWidth;
-    render(last.config, last.infl, last.actual);
+    render(last.config, last.infl, last.actual, last.band);
   }).observe(root);
 
   window.SpendingChart = { render, color };
