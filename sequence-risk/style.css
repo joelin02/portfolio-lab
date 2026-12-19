@@ -2194,3 +2194,12 @@
 :is(#view-seq, .lab-shared) .sc-leg-floor { border-top-color: #f5be5a; }
 :is(#view-seq, .lab-shared) .sc-tip-cut,
 :is(#view-seq, .lab-shared) .sc-tip-cut b { color: #ff7a81; }
+
+/* Income and spending-change cards: sliders */
+:is(#view-seq, .lab-shared) .sc-range-input { display: block; width: 100%; margin: 0; accent-color: var(--series-stock); cursor: pointer; }
+:is(#view-seq, .lab-shared) .sc-field { display: flex; flex-direction: column; gap: 4px; }
+:is(#view-seq, .lab-shared) .sc-field[hidden] { display: none; }
+:is(#view-seq, .lab-shared) .sc-field strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+:is(#view-seq, .lab-shared) .sc-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+:is(#view-seq, .lab-shared) .sc-check input { accent-color: var(--series-stock); }
+:is(#view-seq, .lab-shared) .spend-infl-note { margin: 6px 0 0; font-size: 11.5px; }

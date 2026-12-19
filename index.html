@@ -285,6 +285,7 @@
                   <span>0%</span>
                   <label class="spend-slider-max">up to <input type="number" id="spend-slider-max" min="1" max="100" step="1" value="10">% of the starting portfolio</label>
                 </div>
+                <p class="spend-slider-hint spend-infl-note" id="spend-infl-note"></p>
                 <div class="alloc-sliders">
                   <label class="alloc-slider data-stock"><span class="alloc-slider-name"><span class="data-swatch data-stock"></span>Stocks</span><input type="range" id="alloc-slider-stock" min="0" max="100" step="1" value="70"><strong id="alloc-slider-stock-value">70%</strong></label>
                   <label class="alloc-slider data-bond"><span class="alloc-slider-name"><span class="data-swatch data-bond"></span>Bonds</span><input type="range" id="alloc-slider-bond" min="0" max="100" step="1" value="15"><strong id="alloc-slider-bond-value">15%</strong></label>
@@ -311,9 +312,6 @@
                       <option value="0">No Rebalancing (Buy &amp; Hold)</option>
                     </select>
                   </label>
-                  <label class="live-range"><span>Additional income <strong id="live-income-value"></strong></span><input type="range" id="live-income" min="0" max="100000" step="1000"></label>
-                  <label class="live-range"><span>Income starts after <strong id="live-income-start-value"></strong></span><input type="range" id="live-income-start" min="0" max="30" step="1"></label>
-                  <label class="live-check"><input type="checkbox" id="live-income-adjusted"><span>Raise the income with inflation</span></label>
                 </div>
                 <div class="strategy-box">
                   <label class="live-select"><span>Spending strategy</span>
@@ -338,11 +336,19 @@
                 </div>
                 <div class="spend-changes">
                   <div class="spend-changes-head">
+                    <span>Additional income</span>
+                    <button type="button" class="spend-changes-add" id="income-add">+ Add income</button>
+                  </div>
+                  <div class="spend-changes-list" id="income-list"></div>
+                  <p class="spend-slider-hint">Social Security, a pension, an annuity, rent, part-time work. Income pays your spending first; anything left over is added to the portfolio.</p>
+                </div>
+                <div class="spend-changes">
+                  <div class="spend-changes-head">
                     <span>Spending changes</span>
                     <button type="button" class="spend-changes-add" id="spend-change-add">+ Add a change</button>
                   </div>
                   <div class="spend-changes-list" id="spend-change-list"></div>
-                  <p class="spend-slider-hint" id="spend-changes-hint">Spend more or less than your base spending for a stretch of years: travel early on, a mortgage that ends, long-term care late in life. Add as many as you like; they stack.</p>
+                  <p class="spend-slider-hint">Spend more or less than your base spending for a stretch of years, or from some year on: travel early on, a mortgage that ends, long-term care late in life. Add as many as you like; they stack.</p>
                 </div>
                 <div class="settings-foot">
                   <span class="settings-saved" id="settings-saved"></span>
@@ -436,24 +442,6 @@
               </div>
             </fieldset>
 
-            <fieldset class="option-group income-group">
-              <legend>Additional retirement income (Social Security, pension, annuity)</legend>
-              <div class="field">
-                <label for="income-amount">Amount per year (leave blank for none)</label>
-                <div class="field-input prefix-dollar">
-                  <input type="number" id="income-amount" min="0" step="1000" placeholder="30,000">
-                </div>
-              </div>
-              <div class="field">
-                <label for="income-start">Starts after this many years of retirement</label>
-                <input type="number" id="income-start" min="0" step="1" value="0">
-              </div>
-              <label class="check-field">
-                <input type="checkbox" id="income-adjusted" checked>
-                <span><strong>Raise with inflation</strong><small>On: the amount is in today's dollars and rises with inflation from the first month of retirement, as Social Security does. Off: the same fixed dollar amount every year, like most pensions.</small></span>
-              </label>
-              <p class="option-note">Income pays your spending first; only the rest comes out of the portfolio. In a year when income is more than your spending, the extra is added to the portfolio.</p>
-            </fieldset>
 
             </div>
 
@@ -595,6 +583,16 @@
           <div class="spend-chart" id="spend-chart">
             <svg id="spend-chart-svg" role="img" aria-label="Bar chart of yearly spending by category"></svg>
             <div class="spend-chart-tip" id="spend-chart-tip" hidden></div>
+          </div>
+        </section>
+
+        <section class="spend-chart-section" id="income-chart-section" aria-labelledby="income-chart-title">
+          <h2 class="section-title" id="income-chart-title">Additional income by year</h2>
+          <p class="spend-chart-note" id="income-chart-note"></p>
+          <div class="spend-chart-legend" id="income-chart-legend"></div>
+          <div class="spend-chart" id="income-chart">
+            <svg id="income-chart-svg" role="img" aria-label="Bar chart of yearly additional income by source"></svg>
+            <div class="spend-chart-tip" id="income-chart-tip" hidden></div>
           </div>
         </section>
         </div>

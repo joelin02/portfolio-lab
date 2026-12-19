@@ -100,8 +100,8 @@
   // changes negative.
   function cashFlows(config, unit) {
     const out = [];
-    if (config.income) {
-      out.push({ rate: config.income.annual / unit, startMonth: config.income.startMonth, endMonth: Infinity, adjusted: config.income.inflationAdjusted });
+    for (const c of config.incomes || []) {
+      out.push({ rate: c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted });
     }
     for (const c of config.spendingChanges || []) {
       out.push({ rate: -c.annual / unit, startMonth: c.startMonth, endMonth: c.endMonth, adjusted: c.inflationAdjusted });
